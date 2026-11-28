@@ -484,6 +484,10 @@ nonisolated enum Strings {
         static let allBanks: LocalizedStringResource = "All Banks"
         static let noCardsMatch: LocalizedStringResource = "No Cards Match"
         static let noCardsMatchDescription: LocalizedStringResource = "Try changing the filters."
+        static let wholeCard: LocalizedStringResource = "Applies to the whole card"
+        static let select: LocalizedStringResource = "Select"
+        static let noRatesYet: LocalizedStringResource = "No rates are in the catalog for this card yet."
+        static func checkedOn(_ day: String) -> LocalizedStringResource { "Checked on its bank's page \(day)." }
         static let change: LocalizedStringResource = "Change"
         static let changeCatalogCardMessage: LocalizedStringResource = "The Card keeps its name, image, wallet, statement date and transactions."
         static let effectiveRate: LocalizedStringResource = "Effective rate"

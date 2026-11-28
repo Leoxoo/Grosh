@@ -80,6 +80,17 @@ nonisolated struct CardRewards {
         yourChoices = card.yourChoices
     }
 
+    /// What `entry` earns before any Card is linked to it, as choosing a catalog card previews it: its own rates at a 1¢
+    /// Point value, with nothing entered or chosen by the user.
+    init(previewing entry: CatalogCard) {
+        self.entry = entry
+        isNoLongerInCatalog = false
+        pointValueCents = 1
+        rewardKind = entry.rewardKind
+        enteredRates = []
+        yourChoices = [:]
+    }
+
     /// The rates the Card earns on `today`, one per Reward category, best Effective rate first and Everything else
     /// last: the catalog's (``catalogRates(on:)``) with each one the user entered in place of the catalog's for its
     /// category, and none for a category whose rate they removed. A rate the user entered earns between its dates (the

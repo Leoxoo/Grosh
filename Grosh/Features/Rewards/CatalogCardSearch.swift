@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A searchable list of the rewards catalog's cards, matching name and bank, a section per bank with its Bank color,
 /// with filter chips above it and Custom card first when it is offered. Each card shows in its Catalog color
-/// (ADR-0017). Add Card opens on it, and so does linking a Card that has no rewards yet. Use inside a `NavigationStack`.
+/// (ADR-0017) and opens its preview, whose Select picks it. Add Card opens on it, and so does linking a Card that has no rewards yet. Use inside a `NavigationStack`.
 struct CatalogCardSearch: View {
     /// Whether Custom card is the first choice, as when adding a Card.
     var offersCustomCard = false
@@ -39,10 +39,11 @@ struct CatalogCardSearch: View {
             ForEach(sections) { section in
                 Section {
                     ForEach(section.cards) { card in
-                        Button {
-                            pick(card)
+                        let color = catalog.catalogColor(of: card)
+                        NavigationLink {
+                            CatalogCardPreview(card: card, color: color) { pick(card) }
                         } label: {
-                            CatalogCardRow(card: card, color: catalog.catalogColor(of: card))
+                            CatalogCardRow(card: card, color: color)
                         }
                     }
                 } header: {
@@ -153,7 +154,8 @@ private struct TrailingIconLabelStyle: LabelStyle {
     }
 }
 
-private extension RewardKind {
+extension RewardKind {
+    /// How the picker names it: Cash back, Points or Miles.
     var filterTitle: LocalizedStringResource {
         switch self {
         case .cashback: Strings.Rewards.cashBack
@@ -199,10 +201,25 @@ private struct CatalogCardRow: View {
         }
     }
 
-    @ViewBuilder private var badges: some View {
+    private var badges: some View {
+        CatalogCardBadges(card: card)
+    }
+}
+
+/// A catalog card's annual fee, or No annual fee in green, then Business for a business card; and, when `showsKind`,
+/// Cash back, Points or Miles first.
+struct CatalogCardBadges: View {
+    let card: CatalogCard
+    var showsKind = false
+
+    var body: some View {
         let fee = card.annualFee.flatMap { $0 > 0 ? $0 : nil }
-        if card.hasNoAnnualFee || fee != nil || card.isBusiness {
+        if showsKind || card.hasNoAnnualFee || fee != nil || card.isBusiness {
             HStack(spacing: 6) {
+                if showsKind {
+                    Text(card.rewardKind.filterTitle)
+                        .capsuleBadge(.secondary, on: .secondary)
+                }
                 if card.hasNoAnnualFee {
                     Text(Strings.Rewards.noAnnualFee)
                         .capsuleBadge(.green, on: .green)
@@ -221,16 +238,18 @@ private struct CatalogCardRow: View {
 
 /// A small card in a credit card's proportions, filled with a Catalog color, with a hairline edge so a white, silver
 /// or black card still shows on either background.
-private struct CatalogCardSwatch: View {
+struct CatalogCardSwatch: View {
     let color: Color
+    var height: CGFloat = 26
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 4)
+        let corner = height * 0.15
+        RoundedRectangle(cornerRadius: corner)
             .fill(color.gradient)
             .overlay {
-                RoundedRectangle(cornerRadius: 4).strokeBorder(.primary.opacity(0.15), lineWidth: 0.5)
+                RoundedRectangle(cornerRadius: corner).strokeBorder(.primary.opacity(0.15), lineWidth: 0.5)
             }
-            .frame(width: 26 * CropShape.creditCard.aspect, height: 26)
+            .frame(width: height * CropShape.creditCard.aspect, height: height)
             .accessibilityHidden(true)
     }
 }
@@ -306,7 +325,7 @@ struct CatalogCardLabel: View {
     }
 }
 
-private extension CatalogCard {
+extension CatalogCard {
     /// Its bank, then its network when that isn't the bank's own name (American Express is both).
     var bankAndNetwork: String {
         [issuer, network.flatMap { $0 == issuer ? nil : $0 }].compactMap(\.self).joined(separator: " · ")

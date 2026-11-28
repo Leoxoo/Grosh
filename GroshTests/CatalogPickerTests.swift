@@ -71,6 +71,16 @@ struct CatalogPickerTests {
         }
     }
 
+    @Test func aPreviewShowsWhatTheCatalogCardEarnsAsALinkedCardWould() throws {
+        let catalog = try RewardsCatalogFixture.catalog()
+        let voyager = try #require(catalog.card("test-voyager-points"))
+        let preview = CardRewards(previewing: voyager)
+        #expect(preview.entry == voyager)
+        #expect(preview.rewardKind == .points && preview.pointValueCents == 1)
+        let rates = preview.rates(on: TestStore.today).map { "\($0.reward.id) \($0.effectiveRate)" }
+        #expect(rates == ["dining 3.0", "travel 2.0", "everything-else 1.0"])
+    }
+
     // MARK: Sections and filters
 
     @Test func cardsAreInASectionPerBankInNameOrder() throws {
