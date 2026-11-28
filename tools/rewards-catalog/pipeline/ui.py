@@ -590,6 +590,7 @@ class App:
         kept = []
         document = publish.publish(self.paths, kept=kept)
         return {"cards": len(document["cards"]), "rules": sum(len(c["rules"]) for c in document["cards"]),
+                "version": publish.version_text(document["catalogVersion"]),
                 "publishedAt": document["publishedAt"], "file": self.paths.catalog.name,
                 "kept": [{"id": card["id"], "status": card["status"], "lost": len(card["lost"])} for card in kept]}
 

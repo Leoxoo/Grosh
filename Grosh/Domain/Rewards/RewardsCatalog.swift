@@ -18,6 +18,9 @@ nonisolated struct RewardsCatalog: Codable, Sendable {
     var formatVersion: Int
     /// The day the catalog last changed, as `yyyy-MM-dd`.
     var publishedAt: String?
+    /// Which catalog this is, shown as 1.01, 1.02 … (``CatalogVersion``); `nil` in a catalog published before it had
+    /// one.
+    var catalogVersion: CatalogVersion?
     /// Each bank's Bank color as `#RRGGBB`, by the bank's name as its cards give their issuer (ADR-0017).
     var bankColors: [String: String]?
     var cards: [CatalogCard]
@@ -27,6 +30,7 @@ nonisolated struct RewardsCatalog: Codable, Sendable {
     private init(formatVersion: Int, publishedAt: String?, cards: [CatalogCard]) {
         self.formatVersion = formatVersion
         self.publishedAt = publishedAt
+        self.catalogVersion = nil
         self.bankColors = nil
         self.cards = cards
     }
@@ -66,6 +70,25 @@ nonisolated struct RewardsCatalog: Codable, Sendable {
                 return words.allSatisfy { searched.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
             }
             .sorted { ($0.issuer, $0.name) < ($1.issuer, $1.name) }
+    }
+}
+
+/// The Catalog version: a major number a person raises by hand, and a minor number publish raises by one each time the
+/// catalog changes (`publish.catalog_version`), starting again at 1 with each major number.
+nonisolated struct CatalogVersion: Codable, Hashable, Sendable {
+    var major: Int
+    var minor: Int
+
+    /// As people read it: the minor number with two digits at least, so 1.01, 1.92, 1.101, 2.01.
+    var text: String {
+        "\(major)." + (minor < 10 ? "0\(minor)" : "\(minor)")
+    }
+}
+
+nonisolated extension RewardsCatalog {
+    /// The day the catalog last changed, or `nil` when it doesn't say.
+    var publishedDay: CalendarDay? {
+        publishedAt.flatMap(CalendarDay.init(isoDate:))
     }
 }
 

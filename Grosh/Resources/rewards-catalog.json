@@ -1490,6 +1490,10 @@
       "verifiedAt": "2026-11-15"
     }
   ],
+  "catalogVersion": {
+    "major": 1,
+    "minor": 1
+  },
   "formatVersion": 1,
   "publishedAt": "2026-11-28"
 }

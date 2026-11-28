@@ -81,6 +81,15 @@ struct CatalogPickerTests {
         #expect(rates == ["dining 3.0", "travel 2.0", "everything-else 1.0"])
     }
 
+    @Test func theCatalogVersionReadsWithTwoDigitsAtLeast() throws {
+        let catalog = try RewardsCatalog(data: Fixture.data(extra: ["catalogVersion": ["major": 1, "minor": 1]]))
+        #expect(catalog.catalogVersion?.text == "1.01")
+        #expect(CatalogVersion(major: 1, minor: 92).text == "1.92")
+        #expect(CatalogVersion(major: 1, minor: 101).text == "1.101")
+        #expect(CatalogVersion(major: 2, minor: 1).text == "2.01")
+        #expect(try RewardsCatalog(data: Fixture.data()).catalogVersion == nil)
+    }
+
     // MARK: Sections and filters
 
     @Test func cardsAreInASectionPerBankInNameOrder() throws {

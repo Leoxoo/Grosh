@@ -257,6 +257,10 @@ Today's total on a Month graph tab plus what the Recurring transactions still ha
 The file of known credit cards and what each earns (`rewards-catalog.json`), built outside the app from issuers' pages and shipped with it. A Card can be linked to a **Catalog card**, one entry in it; the Card stays the user's label.
 _Avoid_: Card database, rewards data
 
+**Catalog version**:
+Which Rewards catalog the app ships, shown as a major number and a minor number with two digits at least: 1.01, 1.02 … 1.99, 1.100. The minor number goes up by one each time the published catalog changes; the major number goes up only when the developer decides, and the minor number then starts again (2.01). It is shown under the list of catalog cards and in Settings.
+_Avoid_: Format version (that is the file's shape, which an older app may not read), catalog date
+
 **Bank color**:
 A bank's brand color, kept by the Rewards catalog for each bank that has cards in it (American Express blue, Bank of America red). A bank without one is gray.
 _Avoid_: Brand color, issuer color

@@ -50,7 +50,12 @@ struct CatalogCardSearch: View {
                     CatalogBankHeader(bank: section.bank, color: catalog.bankColor(section.bank))
                 } footer: {
                     if section.id == sections.last?.id {
-                        Text(Strings.Rewards.catalogFooter)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(Strings.Rewards.catalogFooter)
+                            if let version = catalog.catalogVersion, let day = catalog.publishedDay {
+                                Text(Strings.Rewards.catalogVersionUpdated(version.text, CardRateText.day(day)))
+                            }
+                        }
                     }
                 }
             }

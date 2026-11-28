@@ -485,6 +485,10 @@ nonisolated enum Strings {
         static let noCardsMatch: LocalizedStringResource = "No Cards Match"
         static let noCardsMatchDescription: LocalizedStringResource = "Try changing the filters."
         static let wholeCard: LocalizedStringResource = "Applies to the whole card"
+        static let rewardsCatalog: LocalizedStringResource = "Rewards catalog"
+        static let catalogVersion: LocalizedStringResource = "Catalog version"
+        static func catalogVersionUpdated(_ version: String, _ day: String) -> LocalizedStringResource { "Catalog version \(version) · updated \(day)" }
+        static func catalogUpdated(_ day: String) -> LocalizedStringResource { "Updated \(day). It comes with the app: an app update brings the newest." }
         static let select: LocalizedStringResource = "Select"
         static let noRatesYet: LocalizedStringResource = "No rates are in the catalog for this card yet."
         static func checkedOn(_ day: String) -> LocalizedStringResource { "Checked on its bank's page \(day)." }

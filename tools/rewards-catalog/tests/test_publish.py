@@ -120,7 +120,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_the_file_has_a_format_version_and_the_day_it_was_published(self):
         doc = publish.catalog([SAVOR], {}, {}, None, "2026-11-02")
-        self.assertEqual(doc, {"formatVersion": 1, "publishedAt": "2026-11-02", "cards": []})
+        self.assertEqual(doc, {"formatVersion": 1, "catalogVersion": {"major": 1, "minor": 1}, "publishedAt": "2026-11-02", "cards": []})
 
     def test_publishing_again_with_nothing_new_keeps_the_old_date_so_the_diff_is_empty(self):
         cand = candidate(self.dining, self.base)
@@ -271,6 +271,44 @@ class ColorTests(unittest.TestCase):
         self.assertEqual((len(kept), doc["cards"][0]["color"]), (1, "#004977"))
 
 
+class CatalogVersionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.cand = candidate(rule(), rule(categories=["everything-else"], rate=1, quote="1% on all other purchases."))
+        self.one = decided(self.cand, (0, "accept", "2026-11-01"))
+        self.both = decided(self.cand, (0, "accept", "2026-11-01"), (1, "accept", "2026-11-01"))
+
+    def publish(self, decisions, previous, day, major=None) -> dict:
+        return publish.catalog([SAVOR], {"bank-savor": self.cand}, decisions, previous, day, major=major)
+
+    def test_it_starts_at_1_01_and_goes_up_by_one_only_when_the_catalog_changes(self):
+        first = self.publish(self.one, None, "2026-11-01")
+        self.assertEqual(first["catalogVersion"], {"major": 1, "minor": 1})
+        same = self.publish(self.one, first, "2026-11-02")
+        self.assertEqual((same["catalogVersion"], same["publishedAt"]), ({"major": 1, "minor": 1}, "2026-11-01"))
+        changed = self.publish(self.both, same, "2026-11-03")
+        self.assertEqual((changed["catalogVersion"], changed["publishedAt"]), ({"major": 1, "minor": 2}, "2026-11-03"))
+
+    def test_a_catalog_without_a_version_starts_at_1_01_and_keeps_its_date(self):
+        old = {k: v for k, v in self.publish(self.one, None, "2026-11-01").items() if k != "catalogVersion"}
+        doc = self.publish(self.one, old, "2026-11-28")
+        self.assertEqual((doc["catalogVersion"], doc["publishedAt"]), ({"major": 1, "minor": 1}, "2026-11-01"))
+
+    def test_a_new_major_number_starts_its_minor_number_at_1_and_must_go_up(self):
+        at = {"major": 1, "minor": 41}
+        self.assertEqual(publish.catalog_version(at, True, major=2), {"major": 2, "minor": 1})
+        self.assertEqual(publish.catalog_version({"major": 2, "minor": 1}, False), {"major": 2, "minor": 2})
+        for bad in (1, 0):
+            with self.assertRaises(ValueError):
+                publish.catalog_version(at, False, major=bad)
+        first = self.publish(self.one, None, "2026-11-01")
+        bumped = self.publish(self.one, first, "2026-12-01", major=2)
+        self.assertEqual((bumped["catalogVersion"], bumped["publishedAt"]), ({"major": 2, "minor": 1}, "2026-12-01"))
+
+    def test_it_reads_with_two_digits_at_least(self):
+        self.assertEqual([publish.version_text({"major": m, "minor": n}) for m, n in ((1, 1), (1, 92), (1, 101), (2, 1))],
+                         ["1.01", "1.92", "1.101", "2.01"])
+
+
 class AppShapeTests(unittest.TestCase):
     def test_a_published_rule_has_the_fields_of_the_apps_catalog_rule(self):
         swift = (Path(__file__).resolve().parents[3] / "Grosh" / "Domain" / "Rewards" / "RewardsCatalog.swift").read_text(encoding="utf-8")
@@ -303,7 +341,8 @@ class LeftOutTests(unittest.TestCase):
             r.update({f: r.get(f) for f in publish.RULE_FIELDS} | {"hasOtherChoices": False, "capUnknown": False, "requires": [],
                                                                    "needs": [], "conditions": [], "merchants": []})
         kept = []
-        self.assertEqual(publish.catalog([SAVOR], {"bank-savor": cand}, decisions, old, "2026-12-01", kept=kept), first | {"publishedAt": "2026-12-01"})
+        self.assertEqual(publish.catalog([SAVOR], {"bank-savor": cand}, decisions, old, "2026-12-01", kept=kept),
+                         first | {"publishedAt": "2026-12-01", "catalogVersion": {"major": 1, "minor": 2}})
         self.assertEqual(kept, [])
 
 

@@ -289,6 +289,8 @@ Passing the checks means a rule is supported by its page, not that it is right, 
 
 ## The publish stage (`publish.py`)
 
+The catalog carries its **Catalog version** (`catalogVersion: {major, minor}`, GLOSSARY.md), which the app shows as 1.01, 1.02 … 1.99, 1.100 under the catalog cards and in Settings. Each publish whose catalog changed (the same test that moves `publishedAt`) raises the minor number by one; one that changed nothing keeps it. The major number changes only by hand: `./start publish --major 2` publishes 2.01, and it must be above the current one. The first catalog to carry a version was 1.01. It is apart from `formatVersion`, which says the file's shape.
+
 Each published card carries `color` when a person accepted one (`colors.accepted_color`), a kept entry too, and the catalog carries `bankColors` for the banks that have cards. A changed Bank color is a changed catalog, so it moves `publishedAt`.
 
 ```
