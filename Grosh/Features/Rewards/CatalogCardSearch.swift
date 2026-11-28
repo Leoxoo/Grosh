@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// A searchable list of the rewards catalog's cards, matching name and bank, with Custom card first when it is offered.
-/// Add Card opens on it, and so does linking a Card that has no rewards yet. Use inside a `NavigationStack`.
+/// A searchable list of the rewards catalog's cards, matching name and bank, a section per bank with its Bank color,
+/// with filter chips above it and Custom card first when it is offered. Each card shows in its Catalog color
+/// (ADR-0017). Add Card opens on it, and so does linking a Card that has no rewards yet. Use inside a `NavigationStack`.
 struct CatalogCardSearch: View {
     /// Whether Custom card is the first choice, as when adding a Card.
     var offersCustomCard = false
@@ -10,45 +11,242 @@ struct CatalogCardSearch: View {
 
     @Environment(\.rewardsCatalog) private var catalog
     @State private var searchText = ""
+    /// Starts empty each time the picker opens.
+    @State private var filter = CatalogFilter()
 
     var body: some View {
-        let found = catalog.search(searchText)
+        let sections = catalog.sections(matching: searchText, filter: filter)
+        let isSearching = !searchText.trimmingCharacters(in: .whitespaces).isEmpty
         List {
             if offersCustomCard {
                 Section {
                     Button {
                         pick(nil)
                     } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(Strings.Rewards.customCard)
-                            Text(Strings.Rewards.customCardDescription)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
+                        HStack(spacing: 12) {
+                            CustomCardSwatch()
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(Strings.Rewards.customCard)
+                                    .fontWeight(.semibold)
+                                Text(Strings.Rewards.customCardDescription)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
             }
-            Section {
-                ForEach(found) { card in
-                    Button {
-                        pick(card)
-                    } label: {
-                        CatalogCardLabel(card: card)
+            ForEach(sections) { section in
+                Section {
+                    ForEach(section.cards) { card in
+                        Button {
+                            pick(card)
+                        } label: {
+                            CatalogCardRow(card: card, color: catalog.catalogColor(of: card))
+                        }
                     }
-                }
-            } footer: {
-                if !found.isEmpty {
-                    Text(Strings.Rewards.catalogFooter)
+                } header: {
+                    CatalogBankHeader(bank: section.bank, color: catalog.bankColor(section.bank))
+                } footer: {
+                    if section.id == sections.last?.id {
+                        Text(Strings.Rewards.catalogFooter)
+                    }
                 }
             }
         }
         .tint(.primary)
+        .safeAreaBar(edge: .top, spacing: 0) {
+            CatalogFilterBar(filter: $filter, choices: CatalogFilterChoices(catalog.cards))
+        }
         .overlay {
-            if found.isEmpty && !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
-                ContentUnavailableView.search(text: searchText)
+            if sections.isEmpty && !catalog.cards.isEmpty {
+                if !filter.isEmpty {
+                    ContentUnavailableView {
+                        Label(Strings.Rewards.noCardsMatch, systemImage: "line.3.horizontal.decrease.circle")
+                    } description: {
+                        Text(Strings.Rewards.noCardsMatchDescription)
+                    } actions: {
+                        Button(Strings.Search.clearFilters) { filter = CatalogFilter() }
+                    }
+                } else if isSearching {
+                    ContentUnavailableView.search(text: searchText)
+                }
             }
         }
         .searchable(text: $searchText, prompt: Strings.Rewards.searchCatalog)
+    }
+}
+
+/// The chips that narrow the catalog cards: a Bank menu, Cash back · Points · Miles, No annual fee and Personal ·
+/// Business, each only where it would narrow the list (``CatalogFilterChoices``).
+private struct CatalogFilterBar: View {
+    @Binding var filter: CatalogFilter
+    let choices: CatalogFilterChoices
+
+    var body: some View {
+        if !choices.isEmpty {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    if !choices.banks.isEmpty {
+                        Menu {
+                            Picker(Strings.Rewards.bank, selection: $filter.bank) {
+                                Text(Strings.Rewards.allBanks).tag(String?.none)
+                                ForEach(choices.banks, id: \.self) { bank in
+                                    Text(bank).tag(Optional(bank))
+                                }
+                            }
+                        } label: {
+                            Label(filter.bank ?? String(localized: Strings.Rewards.bank), systemImage: "chevron.down")
+                                .labelStyle(TrailingIconLabelStyle())
+                        }
+                        .filterChip(isOn: filter.bank != nil)
+                    }
+                    ForEach(choices.rewardKinds, id: \.self) { kind in
+                        toggle(kind.filterTitle, isOn: filter.rewardKind == kind) {
+                            filter.rewardKind = filter.rewardKind == kind ? nil : kind
+                        }
+                    }
+                    if choices.offersNoAnnualFee {
+                        toggle(Strings.Rewards.noAnnualFee, isOn: filter.noAnnualFee) { filter.noAnnualFee.toggle() }
+                    }
+                    if choices.offersPersonalOrBusiness {
+                        toggle(Strings.Rewards.personal, isOn: filter.isBusiness == false) {
+                            filter.isBusiness = filter.isBusiness == false ? nil : false
+                        }
+                        toggle(Strings.Rewards.business, isOn: filter.isBusiness == true) {
+                            filter.isBusiness = filter.isBusiness == true ? nil : true
+                        }
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private func toggle(_ title: LocalizedStringResource, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title) }
+            .filterChip(isOn: isOn)
+            .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+private extension View {
+    /// A filter chip: a small capsule, filled with the accent color while its filter is on.
+    @ViewBuilder func filterChip(isOn: Bool) -> some View {
+        if isOn {
+            buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small).tint(.accentColor)
+        } else {
+            buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).tint(.secondary)
+        }
+    }
+}
+
+/// A label with its icon after its title, as a menu chip shows its chevron.
+private struct TrailingIconLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.title
+            configuration.icon.imageScale(.small)
+        }
+    }
+}
+
+private extension RewardKind {
+    var filterTitle: LocalizedStringResource {
+        switch self {
+        case .cashback: Strings.Rewards.cashBack
+        case .points: Strings.Rewards.points
+        case .miles: Strings.Rewards.miles
+        }
+    }
+}
+
+/// A bank's section header: its name after a dot in its Bank color.
+private struct CatalogBankHeader: View {
+    let bank: String
+    let color: RGBColor?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(color?.color ?? .gray)
+                .frame(width: 8, height: 8)
+                .accessibilityHidden(true)
+            Text(bank)
+        }
+    }
+}
+
+/// One catalog card in the picker: a swatch in its Catalog color, its name, its bank and network (the network only
+/// when it isn't the bank's own name), its annual fee or a No annual fee badge, and a Business badge.
+private struct CatalogCardRow: View {
+    let card: CatalogCard
+    let color: RGBColor?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            CatalogCardSwatch(color: color?.color ?? .gray)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(card.name)
+                    .fontWeight(.semibold)
+                Text(card.bankAndNetwork)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                badges
+            }
+        }
+    }
+
+    @ViewBuilder private var badges: some View {
+        let fee = card.annualFee.flatMap { $0 > 0 ? $0 : nil }
+        if card.hasNoAnnualFee || fee != nil || card.isBusiness {
+            HStack(spacing: 6) {
+                if card.hasNoAnnualFee {
+                    Text(Strings.Rewards.noAnnualFee)
+                        .capsuleBadge(.green, on: .green)
+                } else if let fee {
+                    Text(Strings.Rewards.annualFee(CardRateText.dollars(fee)))
+                        .capsuleBadge(.secondary, on: .secondary)
+                }
+                if card.isBusiness {
+                    Text(Strings.Rewards.business)
+                        .capsuleBadge(.indigo, on: .indigo)
+                }
+            }
+        }
+    }
+}
+
+/// A small card in a credit card's proportions, filled with a Catalog color, with a hairline edge so a white, silver
+/// or black card still shows on either background.
+private struct CatalogCardSwatch: View {
+    let color: Color
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 4)
+            .fill(color.gradient)
+            .overlay {
+                RoundedRectangle(cornerRadius: 4).strokeBorder(.primary.opacity(0.15), lineWidth: 0.5)
+            }
+            .frame(width: 26 * CropShape.creditCard.aspect, height: 26)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Custom card's swatch: a dashed outline of a card with a plus, lined up with the catalog cards' swatches.
+private struct CustomCardSwatch: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 4)
+            .strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            .overlay {
+                Image(systemName: "plus")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: 26 * CropShape.creditCard.aspect, height: 26)
+            .accessibilityHidden(true)
     }
 }
 
@@ -104,6 +302,13 @@ struct CatalogCardLabel: View {
         case .some: String(localized: Strings.Rewards.noAnnualFee)
         case nil: nil
         }
-        return [card.issuer, card.network, fee].compactMap(\.self).joined(separator: " · ")
+        return [card.bankAndNetwork, fee].compactMap(\.self).joined(separator: " · ")
+    }
+}
+
+private extension CatalogCard {
+    /// Its bank, then its network when that isn't the bank's own name (American Express is both).
+    var bankAndNetwork: String {
+        [issuer, network.flatMap { $0 == issuer ? nil : $0 }].compactMap(\.self).joined(separator: " · ")
     }
 }

@@ -18,6 +18,8 @@ nonisolated struct RewardsCatalog: Codable, Sendable {
     var formatVersion: Int
     /// The day the catalog last changed, as `yyyy-MM-dd`.
     var publishedAt: String?
+    /// Each bank's Bank color as `#RRGGBB`, by the bank's name as its cards give their issuer (ADR-0017).
+    var bankColors: [String: String]?
     var cards: [CatalogCard]
 
     static let empty = RewardsCatalog(formatVersion: formatVersion, publishedAt: nil, cards: [])
@@ -25,6 +27,7 @@ nonisolated struct RewardsCatalog: Codable, Sendable {
     private init(formatVersion: Int, publishedAt: String?, cards: [CatalogCard]) {
         self.formatVersion = formatVersion
         self.publishedAt = publishedAt
+        self.bankColors = nil
         self.cards = cards
     }
 
@@ -93,6 +96,9 @@ nonisolated struct CatalogCard: Codable, Hashable, Identifiable, Sendable {
     /// Whether its Bonuses add up: each on top of the Base rate.
     var bonusesStack: Bool
     var rules: [CatalogRule]
+    /// The main color of its card art as `#RRGGBB`, once a person accepted it, or `nil` (ADR-0017). Its Catalog color
+    /// is ``RewardsCatalog/catalogColor(of:)``, which falls back to its Bank color.
+    var color: String?
 }
 
 /// One rate a catalog card earns and where, with the issuer's sentence that states it.
