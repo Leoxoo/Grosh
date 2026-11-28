@@ -29,7 +29,7 @@ struct CardRewardsSection: View {
                         action = .link
                     } label: {
                         HStack {
-                            Text(Strings.Rewards.addRewards)
+                            Text(Strings.Rewards.chooseCatalogCard)
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.footnote.weight(.semibold))

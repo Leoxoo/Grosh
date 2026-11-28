@@ -462,7 +462,6 @@ nonisolated enum Strings {
         static let capYear: LocalizedStringResource = "Year"
         static let capStatement: LocalizedStringResource = "Statement"
         static func changeRemovesEditedRates(_ count: Int) -> LocalizedStringResource { "Its \(count) Edited rates are removed. The Card keeps its name, image, wallet, statement date and transactions." }
-        static let addRewards: LocalizedStringResource = "Add rewards"
         static let customCard: LocalizedStringResource = "Custom card"
         static let customCardDescription: LocalizedStringResource = "A card that isn't in the list. You enter it yourself."
         static let searchCatalog: LocalizedStringResource = "Search cards and banks"
