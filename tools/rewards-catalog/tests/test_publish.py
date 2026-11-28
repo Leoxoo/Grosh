@@ -222,7 +222,8 @@ class PublishTests(unittest.TestCase):
         cand = candidate(rule())
         (candidates / "bank-savor.json").write_text(json.dumps(cand))
         decisions.write_text(json.dumps(decided(cand, (0, "accept", "2026-11-01"))))
-        paths = SimpleNamespace(seed=seed, candidates=candidates, decisions=decisions, options=root / "options.json", catalog=out)
+        paths = SimpleNamespace(seed=seed, candidates=candidates, decisions=decisions, options=root / "options.json", catalog=out,
+                                color_decisions=root / "color-decisions.json", bank_colors=root / "bank-colors.json")
         written = publish.publish(paths, today="2026-11-01")
         text = out.read_text(encoding="utf-8")
         self.assertEqual((json.loads(text), [r["evidence"]["quote"] for r in written["cards"][0]["rules"]]),
@@ -230,6 +231,44 @@ class PublishTests(unittest.TestCase):
         publish.publish(paths, today="2026-12-01")
         self.assertEqual(out.read_text(encoding="utf-8"), text)
 
+
+class ColorTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.cand = candidate(rule())
+        self.decisions = decided(self.cand, (0, "accept", "2026-11-01"))
+
+    def publish(self, color_decisions=None, bank_colors=None, previous=None, kept=None) -> dict:
+        return publish.catalog([SAVOR], {"bank-savor": self.cand}, self.decisions, previous, "2026-11-02",
+                               kept=kept, color_decisions=color_decisions, bank_colors=bank_colors)
+
+    def test_an_accepted_color_is_published_and_a_rejected_one_is_not(self):
+        accepted = {"bank-savor": {"decision": "accept", "color": "#C9A45C"}}
+        self.assertEqual(self.publish(accepted)["cards"][0]["color"], "#C9A45C")
+        rejected = {"bank-savor": {"decision": "reject", "proposed": "#C9A45C"}}
+        self.assertNotIn("color", self.publish(rejected)["cards"][0])
+        self.assertNotIn("color", self.publish()["cards"][0])
+
+    def test_bank_colors_are_published_only_for_banks_with_cards(self):
+        doc = self.publish(bank_colors={"Capital One": "#004977", "Chase": "#117ACA"})
+        self.assertEqual(doc["bankColors"], {"Capital One": "#004977"})
+        self.assertNotIn("bankColors", self.publish())
+
+    def test_a_new_bank_color_changes_the_date_and_an_unchanged_one_does_not(self):
+        first = self.publish(bank_colors={"Capital One": "#004977"})
+        later = publish.catalog([SAVOR], {"bank-savor": self.cand}, self.decisions, first, "2026-12-01",
+                                bank_colors={"Capital One": "#004977"})
+        self.assertEqual(later["publishedAt"], "2026-11-02")
+        changed = publish.catalog([SAVOR], {"bank-savor": self.cand}, self.decisions, first, "2026-12-01",
+                                  bank_colors={"Capital One": "#D03027"})
+        self.assertEqual(changed["publishedAt"], "2026-12-01")
+
+    def test_a_kept_entry_takes_the_color_decided_since(self):
+        first = self.publish()
+        kept = []
+        failed = dict(self.cand, status="failed", rules=[])
+        doc = publish.catalog([SAVOR], {"bank-savor": failed}, self.decisions, first, "2026-12-01", kept=kept,
+                              color_decisions={"bank-savor": {"decision": "accept", "color": "#004977"}})
+        self.assertEqual((len(kept), doc["cards"][0]["color"]), (1, "#004977"))
 
 
 class AppShapeTests(unittest.TestCase):

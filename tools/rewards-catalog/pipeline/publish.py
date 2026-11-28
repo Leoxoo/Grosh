@@ -4,7 +4,8 @@
     python3 tools/rewards-catalog/pipeline/publish.py
 
 reads catalog-seed.json (the cards), cache/candidates/ (each card's rules), review-decisions.json (what
-a person accepted) and card-options.json (whether a card's bonuses add up), and writes
+a person accepted), card-options.json (whether a card's bonuses add up), color-decisions.json (each card's
+accepted color) and bank-colors.json (each bank's Bank color), and writes
 Grosh/Resources/rewards-catalog.json, the one file the app bundles and the only copy of the catalog.
 """
 
@@ -15,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).parent))
+import colors  # noqa: E402
 import extract  # noqa: E402
 import fetch  # noqa: E402
 import review  # noqa: E402
@@ -71,7 +73,8 @@ def lost_rules(old: dict, candidate: dict, entries: list, decisions: dict) -> li
 
 
 def catalog(cards: list[dict], candidates: dict[str, dict], decisions: dict, previous: dict | None, today: str,
-            options: dict | None = None, kept: list | None = None) -> dict:
+            options: dict | None = None, kept: list | None = None, color_decisions: dict | None = None,
+            bank_colors: dict | None = None) -> dict:
     """The catalog the app reads: every seed card a person accepted at least one rule on, with only those
     rules, and its options (review.CARD_OPTIONS, off unless `options` turns them on). `previous` is the catalog published last time, or None.
 
@@ -82,7 +85,10 @@ def catalog(cards: list[dict], candidates: dict[str, dict], decisions: dict, pre
     fetch or extraction "failed", or the model reworded a quote, which makes the rule a new one that waits for review.
     Each such card is added to `kept` as
     {"id", "status", "lost"} (the rules it would have lost, as published), so publish can say what it held back.
-    To drop a published rule on purpose, Reject it: a rejected rule is not lost."""
+    To drop a published rule on purpose, Reject it: a rejected rule is not lost.
+
+    Each card carries the `color` a person accepted for it (colors.accepted_color), on a kept entry too, and none
+    without one. `bankColors` holds the Bank color of each bank that has a card in it (ADR-0017)."""
     before = {card["id"]: card for card in (previous or {}).get("cards", [])}
     published = []
     for card in sorted(cards, key=lambda c: c["id"]):
@@ -103,14 +109,27 @@ def catalog(cards: list[dict], candidates: dict[str, dict], decisions: dict, pre
             **{name: bool((options or {}).get(card["id"], {}).get(name)) for name in review.CARD_OPTIONS},
             "rules": sorted((published_rule(r) for r, _ in entries), key=lambda r: json.dumps(r, sort_keys=True)),
         })
+    published = [with_color(entry, color_decisions or {}) for entry in published]
+    banks = {entry["issuer"] for entry in published}
+    shown_banks = {bank: color for bank, color in (bank_colors or {}).items() if bank in banks}
     # The date says when the catalog last changed, so a rerun that changes nothing else keeps it.
-    unchanged = previous and previous.get("formatVersion") == FORMAT_VERSION and previous.get("cards") == published
-    return {"formatVersion": FORMAT_VERSION, "publishedAt": previous["publishedAt"] if unchanged else today, "cards": published}
+    unchanged = (previous and previous.get("formatVersion") == FORMAT_VERSION and previous.get("cards") == published
+                 and previous.get("bankColors", {}) == shown_banks)
+    document = {"formatVersion": FORMAT_VERSION, "publishedAt": previous["publishedAt"] if unchanged else today, "cards": published}
+    return {**document, "bankColors": shown_banks} if shown_banks else document
+
+
+def with_color(entry: dict, color_decisions: dict) -> dict:
+    """`entry` with the color a person accepted for its card, or without any."""
+    entry = {field: value for field, value in entry.items() if field != "color"}
+    color = colors.accepted_color(entry["id"], color_decisions)
+    return {**entry, "color": color} if color else entry
 
 
 # Where publish reads and writes: the seed, the candidates, the decisions, the card options and the catalog. ui.Paths has the same
 # fields, for the web page's own (test) folders.
-PATHS = SimpleNamespace(seed=SEED, candidates=extract.CANDIDATES, decisions=review.DECISIONS, options=review.OPTIONS, catalog=OUT)
+PATHS = SimpleNamespace(seed=SEED, candidates=extract.CANDIDATES, decisions=review.DECISIONS, options=review.OPTIONS, catalog=OUT,
+                        color_decisions=colors.DECISIONS, bank_colors=colors.BANK_COLORS)
 
 
 def publish(paths=PATHS, today: str = "", kept: list | None = None) -> dict:
@@ -119,7 +138,8 @@ def publish(paths=PATHS, today: str = "", kept: list | None = None) -> dict:
     cards = fetch.read_json(paths.seed, {"cards": []})["cards"]
     found = {path.stem: fetch.read_json(path, None) for path in sorted(paths.candidates.glob("*.json"))}
     document = catalog(cards, found, review.load_decisions(paths.decisions), fetch.read_json(paths.catalog, None),
-                       today or date.today().isoformat(), review.load_options(paths.options), kept)
+                       today or date.today().isoformat(), review.load_options(paths.options), kept,
+                       colors.load_decisions(paths.color_decisions), colors.load_bank_colors(paths.bank_colors))
     fetch.write_json(paths.catalog, document)
     return document
 

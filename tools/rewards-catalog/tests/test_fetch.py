@@ -613,5 +613,72 @@ class SelectTests(unittest.TestCase):
             self.assertEqual(self.select_calendar_card(read, missing=True, cache=cache), [])
 
 
+CARD_ART_PAGE = BODY + (
+    '<img src="/img/logo.svg" alt="Bank logo">'
+    '<img src="/img/hero-beach.jpg" alt="A beach">'
+    '<img src="/img/cards/plain.png" alt="Credit card">'
+    '<img data-src="/img/blue-cash-everyday-art.png" alt="">'
+    '<img src="data:image/png;base64,AAAA" alt="Blue Cash Everyday">'
+)
+
+
+class CardImagesTests(unittest.TestCase):
+    def test_og_image_first_then_images_naming_the_card_then_those_saying_card(self):
+        html = f'<html><head><meta property="og:image" content="https://cdn.x.test/og.jpg"></head><body>{CARD_ART_PAGE}</body></html>'
+        self.assertEqual(fetch.card_images(html, "https://x.test/cards/blue/", "Blue Cash Everyday"), [
+            "https://cdn.x.test/og.jpg",
+            "https://x.test/img/blue-cash-everyday-art.png",
+            "https://x.test/img/cards/plain.png",
+        ])
+
+    def test_never_more_than_the_limit_and_never_twice(self):
+        imgs = "".join(f'<img src="/card-{n}.png">' for n in range(8)) + '<img src="/card-0.png">'
+        found = fetch.card_images(imgs, "https://x.test/", "Anything", limit=4)
+        self.assertEqual(found, [f"https://x.test/card-{n}.png" for n in range(4)])
+
+    def test_a_page_with_no_pictures_of_a_card_has_none(self):
+        self.assertEqual(fetch.card_images("<p>Earn 2%</p><img src='/beach.jpg' alt='Beach'>", "https://x.test/", "Gold"), [])
+
+
+class CardImagesRunTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.cache = Path(self.dir.name)
+        self.cards = [{"id": "blue", "name": "Blue Cash Everyday", "issuer": "X", "sourceUrl": "https://x.test/a"}]
+        self.web = FakeWeb()
+        self.web.route("https://x.test/robots.txt", ALLOW)
+        self.state: dict = {}
+
+    def go(self, full_read=False) -> fetch.RunSummary:
+        return fetch.run(self.cards, self.state, self.cache, self.web, throttle(), "2026-10-20", full_read=full_read)
+
+    def test_a_read_page_notes_its_card_images(self):
+        self.web.route("https://x.test/a", page(CARD_ART_PAGE))
+        self.go()
+        self.assertEqual(fetch.saved_images("blue", self.cache), [
+            "https://x.test/img/blue-cash-everyday-art.png", "https://x.test/img/cards/plain.png"])
+
+    def test_a_full_read_skips_the_validators_and_leaves_an_unchanged_page_unchanged(self):
+        self.web.route("https://x.test/a", page(CARD_ART_PAGE, etag='"v1"'))
+        self.go()
+        (self.cache / "blue" / fetch.IMAGES_FILE).unlink()  # as for a card fetched before images were noted
+        before = copy.deepcopy(self.state)
+        summary = self.go(full_read=True)
+        self.assertNotIn("If-None-Match", self.web.requests[-1][1])
+        self.assertEqual(summary.outcomes[0].status, "unchanged")
+        self.assertEqual(self.state["blue"]["hash"], before["blue"]["hash"])
+        self.assertTrue(fetch.images_noted("blue", self.cache))
+
+    def test_images_selects_only_fetched_cards_without_noted_images(self):
+        self.web.route("https://x.test/a", page(CARD_ART_PAGE))
+        self.go()
+        cards = [*self.cards, {"id": "other", "name": "Other", "issuer": "X", "sourceUrl": "https://x.test/o"},
+                 {"id": "never", "name": "Never", "issuer": "X", "sourceUrl": "https://x.test/n"}]
+        self.state["other"] = {"url": "https://x.test/o", "hash": "h", "lastStatus": "ok"}
+        chosen = fetch.select(cards, [], "", None, self.state, cache=self.cache, images=True)
+        self.assertEqual([c["id"] for c in chosen], ["other"])
+
+
 if __name__ == "__main__":
     unittest.main()

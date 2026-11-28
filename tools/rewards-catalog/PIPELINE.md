@@ -8,14 +8,17 @@ The app ships a **rewards catalog**: for each known card, its fee, its flat earn
 
 - The catalog is built **offline**, in this repo, and shipped as one static JSON file. The app never scrapes (ADR 0001: no backend).
 - Nothing reaches the app unreviewed. A script *proposes*; a person *accepts* each rule on the review page, and the decisions are committed and merged in a pull request.
-- We ship facts we re-verified ourselves. We never ship card art or another site's compiled data.
+- We ship facts we re-verified ourselves. We never ship card art or another site's compiled data. A card's **color**, read from its card art and accepted by a person, does ship; the art itself never does (ADR-0017).
 
 ## Where things are
 
+**`./start`** in this folder is the one launcher: with nothing after it, it opens the review page in your browser (Ctrl-C stops it); `./start fetch|extract|colors|publish|seed …` runs that stage with its own flags (`./start colors --only amex-gold`, `./start fetch --images`). `./start help` lists them.
+
 ```
+start       the launcher: the review page, or one stage
 pipeline/   the code: build_seed, fetch, extract, quarters, review, publish, and the page (ui.py, ui.html)
-inputs/     what a person writes by hand: extra cards, removed cards, url overrides, calendar pages, needs-info, manual rules
-data/       what the scripts and the page write, committed: the seed, fetch state, review decisions, card options (the catalog is not here: it is Grosh/Resources/rewards-catalog.json)
+inputs/     what a person writes by hand: extra cards, removed cards, url overrides, calendar pages, needs-info, manual rules, bank colors
+data/       what the scripts and the page write, committed: the seed, fetch state, review decisions, card options, color decisions (the catalog is not here: it is Grosh/Resources/rewards-catalog.json)
 tests/      the offline tests
 bench/      the accuracy benchmark
 cache/      saved pages, candidates and settings, not committed
@@ -27,6 +30,8 @@ File names below are in these folders. To set up: Python 3, and only for pages b
 
 ```
 seed ──► fetch ──► extract ──► validate ──► diff ──► review ──► publish
+            │                                         ▲
+            └──► colors ──────────────────────────────┘
 ```
 
 Each stage reads files and writes files, so any stage can be rerun alone and a failed run resumes where it stopped.
@@ -39,7 +44,8 @@ Each stage reads files and writes files, so any stage can be rerun alone and a f
 | **Validate** | candidates | pass/fail per candidate | Deterministic checks, below. A failing candidate is dropped, never "fixed". |
 | **Diff** | candidates vs. `catalog.json` | `report.md` | Classifies each card: unchanged, changed, new, page gone, extraction failed. |
 | **Review** | candidates | `review-decisions.json` (committed) | `review.py` and each card's view on the page, built. Accept, reject or fix each rule; only accepted rules move on. Details below. |
-| **Publish** | seed, candidates, `review-decisions.json` | `Grosh/Resources/rewards-catalog.json` (committed; the one copy) | `publish.py` and the **Publish catalog** button in the page's Run panel, built. Only accepted rules; versioned, sorted, byte-stable so the PR diff shows only real changes. Details below. |
+| **Colors** | `cache/<id>/images.json`, the images it names | `cache/colors/<id>.json`, `cache/<id>/images/` (not committed) | `colors.py` and **Card colors** in the Run panel, built. Details below. |
+| **Publish** | seed, candidates, `review-decisions.json`, `color-decisions.json`, `bank-colors.json` | `Grosh/Resources/rewards-catalog.json` (committed; the one copy) | `publish.py` and the **Publish catalog** button in the page's Run panel, built. Only accepted rules; versioned, sorted, byte-stable so the PR diff shows only real changes. Details below. |
 
 ## The fetch stage (`fetch.py`)
 
@@ -246,6 +252,23 @@ Some things about a rule depend on the person, not the card. The catalog doesn't
 - **Chunks with no rate in them aren't sent**, so a footnote-only chunk holding a card-wide condition can be skipped on big pages.
 - **Category words** are a guess at what a quote about a category says. Valid rules the list misses show up in `rejected` as "quote doesn't mention ...", and the fix is to add the word to that category's `words` in `CATEGORY_TABLE`.
 
+## The colors stage (`colors.py`)
+
+```
+python3 tools/rewards-catalog/pipeline/fetch.py --images                      # once: note the images of cards fetched before
+python3 tools/rewards-catalog/pipeline/colors.py [--only ID ...] [--issuer X] [--all] [--force]
+```
+
+Each catalog card shows in the app in its **Catalog color**: the main color of its card art, as a person accepted it, or else its bank's **Bank color** (ADR-0017, GLOSSARY.md).
+
+- **Bank colors** are written by hand in `inputs/bank-colors.json` (`{bank: "#RRGGBB"}`, by the seed's issuer name, capitals). Publish ships those of banks that have cards. A bank without one is gray in the app. `tests/test_colors.py` checks every entry is a seed bank written as the app reads it.
+- **Card images.** Every full read of a card's page notes its likely card images in `cache/<id>/images.json`: the page's `og:image`, then `<img>` elements whose alt text or file name has every word of the card's name, then those saying "card", at most four, never SVG, GIF or icons (`fetch.card_images`). A page the server says is unchanged isn't read, so cards fetched before this have none: `fetch.py --images` (**Note card images** in the Run panel) reads just those pages in full, without conditional headers. Their text hashes the same, so they stay `unchanged` and extract leaves their Rules alone.
+- **Asking the model.** `colors.py` downloads a card's noted images (PNG, JPEG or WebP, politely, as fetch does) to `cache/<id>/images/` and shows them to the page's model, numbered, with the card's name. The model answers which image is the card itself, or none, and its main color as `#RRGGBB`, ignoring the logo, chip and text. It never asks about Rules, so a color never re-extracts a reviewed card. The models used must accept images (`image_url` parts in the chat request).
+- **Checks.** Nothing trusts the model's color: code checks only that the image it chose is one it was shown and that the color is `#RRGGBB`. A reply that breaks either is `failed` and asked again next run.
+- **Statuses** (`cache/colors/<id>.json`): `ok`, `no-card` (none of the images is the card), `no-images`, `failed`, and `unchanged` for a run that skipped it because its images, model and prompt are the same (`colors.PROMPT_VERSION`).
+- **When it runs.** By default only cards whose color nobody has decided (`--all` for every card with noted images, `--only` for named ones). In the Run panel, **Card colors** has Not decided yet, Ticked and Redo all; **Extract rules** and **Refresh rotating cards** also read the colors of the cards they handled that have none decided, as a last stage, and only warn when the model server is down.
+- **Review.** A card's view shows its color as the app will, the proposal beside the images the model saw (the chosen one outlined), and Accept, Reject or a typed `#RRGGBB` (**Use this color**, which needs no proposal). Decisions are saved in `data/color-decisions.json` (committed) with the image they were made on. A proposal from a new image waits for review again ("Colors waiting for review" in Show), while the accepted color stays published until a new one is accepted. Reject means no color of its own: the bank's shows.
+
 ## The review stage (`review.py`)
 
 Passing the checks means a rule is supported by its page, not that it is right, so every rule waits for a person. Clicking a card on the page opens its view. **In the app** shows the card as the app will use it: one line per rate, best first and the base rate last, with its cap and requirements in plain words, and what the app will ask the cardholder; accepted rules are what gets published, waiting ones are faded and rejected ones left out. Below it, **Review** lists each rule (model-read and hand-entered alike) with what it says, its quote, its source URL, its conditions and its warnings. **Accept**, **Reject**, **Fix…** and **Undo** are saved per rule as soon as they're clicked. The cards table counts each card's rules still waiting, and can show only those cards.
@@ -265,6 +288,8 @@ Passing the checks means a rule is supported by its page, not that it is right, 
 - Not reviewed: card-wide conditions (`cardConditions`). They are the issuer's sentences, checked word for word against the page, and are shown on the panel for reading only.
 
 ## The publish stage (`publish.py`)
+
+Each published card carries `color` when a person accepted one (`colors.accepted_color`), a kept entry too, and the catalog carries `bankColors` for the banks that have cards. A changed Bank color is a changed catalog, so it moves `publishedAt`.
 
 ```
 python3 tools/rewards-catalog/pipeline/publish.py        # or Publish catalog in the page's Run panel

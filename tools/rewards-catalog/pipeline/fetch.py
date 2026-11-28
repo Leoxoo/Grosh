@@ -6,6 +6,7 @@
     python3 tools/rewards-catalog/pipeline/fetch.py --only chase-sapphire-preferred
     python3 tools/rewards-catalog/pipeline/fetch.py --retry      # just the ones that failed or came back thin last time
     python3 tools/rewards-catalog/pipeline/fetch.py --missing    # pick up where an interrupted run stopped
+    python3 tools/rewards-catalog/pipeline/fetch.py --images     # note the card images of cards fetched before they were noted
 
 reads catalog-seed.json and fetches each chosen card's sourceUrl, one page at a time
 (once per distinct URL). It prints each card's result as it finishes and saves
@@ -23,6 +24,11 @@ A page that refuses us, blocks us in robots.txt, or needs a real browser is
 reported, but is an expected outcome, not a failure.
 
 A card whose fetch did not succeed keeps its last hash. Failure never erases.
+
+Every full read of a card's page also notes where its likely card images are (cache/<id>/images.json:
+the page's og:image, then images whose alt text or file name names the card or says "card", at most
+MAX_IMAGES), for colors.py to read the card's color from. A page the server says is unchanged isn't read,
+so a card fetched before this has none: `--images` reads in full just the pages of cards without them.
 
 A card can name a second page, `calendarUrl`, for its quarterly calendar. It is read after the
 card's page, saved as cache/<id>/calendar.txt, and hashed on its own (`calendarHash`).
@@ -47,7 +53,7 @@ from datetime import date
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 
 ROOT = Path(__file__).parent.parent
@@ -103,6 +109,65 @@ class _VisibleText(HTMLParser):
         if not self.skipping:
             # A newline inside a paragraph's source is just a space; only block tags end a line.
             self.parts.append(re.sub(r"\s+", " ", data))
+
+
+IMAGES_FILE = "images.json"
+MAX_IMAGES = 4
+# Formats a vision model can't be shown, or that are never a photo of a card (icons, spacers, animations).
+NOT_CARD_IMAGES = (".svg", ".gif", ".ico")
+_OG_IMAGES = {"og:image", "og:image:url", "og:image:secure_url", "twitter:image"}
+
+
+class _Images(HTMLParser):
+    """The page's og:image addresses, and each <img> with its alt text."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.og: list[str] = []
+        self.imgs: list[tuple[str, str]] = []  # (address, alt)
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        values = {name.lower(): value or "" for name, value in attrs}
+        if tag == "meta" and (values.get("property") or values.get("name") or "").lower() in _OG_IMAGES:
+            if values.get("content"):
+                self.og.append(values["content"].strip())
+        elif tag == "img":
+            address = values.get("src") or values.get("data-src") or values.get("srcset", "").split(",")[0].strip().split(" ")[0]
+            if address:
+                self.imgs.append((address.strip(), values.get("alt", "")))
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
+def card_images(html: str, base_url: str, card_name: str, limit: int = MAX_IMAGES) -> list[str]:
+    """The page's likely pictures of the card, best first, as absolute addresses: its og:image, then <img> elements whose
+    alt text or file name has every word of the card's name, then those that say "card". Never an SVG, GIF or icon, nor
+    data inside the page, and at most `limit`. A page that shows other cards beside this one may offer theirs too; the
+    model picks the one that is this card, or none (colors.py)."""
+    parser = _Images()
+    try:
+        parser.feed(html)
+        parser.close()
+    except (AssertionError, ValueError):  # a page too broken to read for images still has its text
+        pass
+    name = [word for word in _words(card_name) if word not in ("card", "the")]
+
+    def describes(address: str, alt: str) -> tuple[bool, bool]:
+        said = set(_words(f"{alt} {urlparse(address).path}"))
+        return bool(name) and all(word in said for word in name), "card" in said or "cards" in said
+
+    named = [address for address, alt in parser.imgs if describes(address, alt)[0]]
+    carded = [address for address, alt in parser.imgs if describes(address, alt)[1]]
+    found: list[str] = []
+    for address in [*parser.og, *named, *carded]:
+        absolute = urljoin(base_url, unescape(address))
+        if not absolute.startswith(("http://", "https://")) or urlparse(absolute).path.lower().endswith(NOT_CARD_IMAGES):
+            continue
+        if absolute not in found:
+            found.append(absolute)
+    return found[:limit]
 
 
 def visible_text(html: str) -> str:
@@ -390,6 +455,7 @@ class PageResult:
     last_modified: str = ""
     error: str = ""
     embedded: bool = False  # the text includes what the page carried as data (embedded_text)
+    html: str = ""  # the page as read, for its card images; never saved
 
 
 BROWSER_INSTALL = "python3 -m pip install playwright && python3 -m playwright install chromium"
@@ -482,15 +548,17 @@ def fetch_page(
                 final_url=response.url,
                 etag=response.headers.get("etag", ""),
                 last_modified=response.headers.get("last-modified", ""),
+                html="" if is_json else reply,
             )
             if result.status == "needs-browser" and render is not None:
                 # The plain fetch saw a shell. Let a browser run the page's scripts, then judge what it shows.
                 try:
-                    rendered = visible_text(render(response.url))
+                    rendered_html = render(response.url)
+                    rendered = visible_text(rendered_html)
                 except RuntimeError as problem:
                     return PageResult("needs-browser", text=text, error=str(problem))
                 if len(rendered) >= MIN_TEXT_CHARS and REWARD_WORDS.search(rendered):
-                    return PageResult("ok", text=rendered, final_url=response.url, etag="", last_modified="")
+                    return PageResult("ok", text=rendered, final_url=response.url, etag="", last_modified="", html=rendered_html)
                 return PageResult("needs-browser", text=text, error="the browser loaded the page, but it has no rewards description")
             return result
         if status in (404, 410):
@@ -573,9 +641,10 @@ def pages_hash(entry: dict) -> str | None:
 
 def run(
     cards: list[dict], state: dict, cache: Path, get, throttle: Throttle, today: str, after_each=None,
-    before_each=None, should_stop=None, render=None,
+    before_each=None, should_stop=None, render=None, full_read: bool = False,
 ) -> RunSummary:
     """Fetch the given cards' pages one at a time, update `state` and `cache` in place, and say what happened.
+    `full_read` never asks "has it changed?", so every page is read and its card images noted (`--images`).
 
     `after_each(outcomes)` is called as soon as each page is done, with the outcomes of the
     cards that share it, so the caller can show progress and save `state` before the next page.
@@ -597,7 +666,7 @@ def run(
         # Ask "has it changed?" only when every card on this page has a hash and a cached copy to
         # fall back on; otherwise a 304 would leave some card with nothing to compare against.
         known = all(state.get(c["id"], {}).get("hash") and (cache / c["id"] / "latest.txt").exists() for c in sharing)
-        validators = read_json(cache / sharing[0]["id"] / "http.json", {}) if known else {}
+        validators = read_json(cache / sharing[0]["id"] / "http.json", {}) if known and not full_read else {}
         # A validator describes one page. If the card now points somewhere else, it says nothing about this one.
         if validators.get("url") != url:
             validators = {}
@@ -642,6 +711,8 @@ def _record(card: dict, url: str, page: PageResult, state: dict, cache: Path, to
             status = "changed"
         folder.mkdir(parents=True, exist_ok=True)
         latest.write_text(page.text, encoding="utf-8")
+        if page.html:
+            write_json(folder / IMAGES_FILE, {"url": url, "images": card_images(page.html, page.final_url or url, card.get("name", ""))})
         write_json(folder / "http.json", {"url": url, "etag": page.etag, "last_modified": page.last_modified})
         state[card_id] = {
             "url": url,
@@ -735,6 +806,16 @@ def saved_calendar(card: dict, cache: Path) -> str | None:
     return saved.read_text(encoding="utf-8") if card.get("calendarUrl") and saved.exists() else None
 
 
+def images_noted(card_id: str, cache: Path) -> bool:
+    """Whether a card's page was read in full since fetch began noting card images (even if it found none)."""
+    return (cache / card_id / IMAGES_FILE).exists()
+
+
+def saved_images(card_id: str, cache: Path) -> list[str]:
+    """The card images noted on the card's page, best first, or [] if none were (or the page wasn't read since)."""
+    return read_json(cache / card_id / IMAGES_FILE, {}).get("images", [])
+
+
 def select(
     cards: list[dict],
     only: list[str],
@@ -744,9 +825,11 @@ def select(
     missing: bool = False,
     retry: bool = False,
     cache: Path | None = None,
+    images: bool = False,
 ) -> list[dict]:
     """The cards to fetch. `missing` keeps those never fetched and `retry` those whose last fetch
     failed, found the page gone or came back too thin; with both, a card qualifies under either.
+    `images` keeps cards whose page was read but whose card images weren't noted (`--images`).
     Given the cache, `missing` also keeps cards fetched before whose saved text isn't there (a new
     checkout has fetch-state.json but not the ignored cache/)."""
     state = state or {}
@@ -756,11 +839,11 @@ def select(
             continue
         if issuer and issuer.lower() not in card["issuer"].lower():
             continue
-        if missing or retry:
+        if missing or retry or images:
             entry = state.get(card["id"])
             wanted = (missing and (entry is None or (cache is not None and not text_saved(card["id"], entry, cache)))) or (
                 retry and entry is not None and (entry["lastStatus"] in RETRYABLE or entry.get("calendarStatus") in RETRYABLE)
-            )
+            ) or (images and entry is not None and bool(entry.get("hash")) and cache is not None and not images_noted(card["id"], cache))
             # A card whose page moved in the seed since it was fetched needs a fresh look too, and so does its calendar page.
             wanted = wanted or (entry is not None and entry.get("url") != card["sourceUrl"])
             wanted = wanted or (entry is not None and card.get("calendarUrl") not in (None, entry.get("calendarUrl")))
@@ -777,13 +860,14 @@ def main() -> int:
     parser.add_argument("--limit", type=int, help="fetch at most this many cards")
     parser.add_argument("--missing", action="store_true", help="only cards never fetched, or whose saved text is missing (resumes an interrupted run)")
     parser.add_argument("--retry", action="store_true", help="only cards whose last fetch failed, found the page gone, or came back too thin")
+    parser.add_argument("--images", action="store_true", help="only cards fetched before their card images were noted: reads each page in full, without asking whether it changed")
     parser.add_argument("--delay", type=float, default=DELAY_SECONDS, help="seconds between requests to one host")
     parser.add_argument("--no-browser", action="store_true", help="don't load shell pages in headless Chromium (faster; needs Playwright otherwise)")
     args = parser.parse_args()
 
     cards = read_json(SEED, {"cards": []})["cards"]
     state = read_json(STATE, {})
-    chosen = select(cards, args.only, args.issuer, args.limit, state, args.missing, args.retry, CACHE)
+    chosen = select(cards, args.only, args.issuer, args.limit, state, args.missing, args.retry, CACHE, args.images)
     if not chosen:
         sys.exit("No cards match.")
 
@@ -799,7 +883,7 @@ def main() -> int:
             print(f"[{done}/{len(chosen)}] {outcome.status:<13} {outcome.card_id}{note}", flush=True)
 
     summary = run(chosen, state, CACHE, http_get, Throttle(args.delay), date.today().isoformat(), checkpoint,
-                  render=None if args.no_browser else render_with_browser)
+                  render=None if args.no_browser else render_with_browser, full_read=args.images)
 
     text = report(summary, len(chosen))
     CACHE.mkdir(parents=True, exist_ok=True)

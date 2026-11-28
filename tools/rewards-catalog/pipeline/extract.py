@@ -41,6 +41,7 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
@@ -961,6 +962,19 @@ def answer_in_reasoning(reasoning: str) -> str | None:
 # How the reply's shape is requested. Not every server accepts a JSON schema, so there are fallbacks that
 # describe the shape in the prompt instead; the checks on what comes back are the same either way.
 REPORT_TOOL = "report_rules"
+
+
+@dataclass(frozen=True)
+class Answer:
+    """A shape the model is asked to answer in: its JSON Schema, its name for a json_schema request, and the function
+    it calls in tool mode."""
+    name: str
+    schema: dict
+    tool: str
+    description: str
+
+
+RULES_ANSWER = Answer("rules", SCHEMA, REPORT_TOOL, "Report the reward rules found in the text.")
 RESPONSE_MODES = {
     "json_schema": "send the output schema with each request (LM Studio, OpenAI, and others that support it)",
     "tool": f"offer a function, {REPORT_TOOL}, whose arguments are the schema, and read the answer from its call (servers that enforce tool schemas, such as rec's flint, and others without json_schema)",
@@ -1023,18 +1037,24 @@ class ChatServer:
             data = json.load(reply)
         return [entry["id"] for entry in (data["data"] if isinstance(data, dict) else data)]
 
-    def complete(self, messages: list[dict], free: bool = False, extra_body: dict | None = None) -> str:
+    def complete(self, messages: list[dict], free: bool = False, extra_body: dict | None = None,
+                 answer: "Answer | None" = None) -> str:
         """The model's reply. `free` sends a plain chat request (no output format asked for), for trying
-        a prompt by hand; `extra_body` adds fields for this call only."""
+        a prompt by hand; `extra_body` adds fields for this call only. `answer` is the shape asked for, the rules
+        (RULES_ANSWER) unless another is given (colors.py asks for a card's color). The last message's content may be
+        a list of parts (text and images, as the OpenAI API takes them); the notes go in a text part of their own."""
+        answer = answer or RULES_ANSWER
         notes = []
         if self.response_mode == "tool" and not free:
-            notes.append(f"Report your answer by calling the {REPORT_TOOL} function, with the answer as its arguments.")
+            notes.append(f"Report your answer by calling the {answer.tool} function, with the answer as its arguments.")
         elif self.response_mode != "json_schema" and not free:
-            notes.append("Reply with only a JSON object that follows this JSON Schema, and nothing else:\n" + json.dumps(SCHEMA))
+            notes.append("Reply with only a JSON object that follows this JSON Schema, and nothing else:\n" + json.dumps(answer.schema))
         if self.prompt_suffix:
             notes.append(self.prompt_suffix)
         if notes:
-            messages = [*messages[:-1], {**messages[-1], "content": "\n\n".join([messages[-1]["content"], *notes])}]
+            last = messages[-1]["content"]
+            content = [*last, {"type": "text", "text": "\n\n".join(notes)}] if isinstance(last, list) else "\n\n".join([last, *notes])
+            messages = [*messages[:-1], {**messages[-1], "content": content}]
         body: dict = {self.token_field: self.max_tokens}
         if self.temperature is not None:  # some models accept only their default
             body["temperature"] = self.temperature
@@ -1044,9 +1064,9 @@ class ChatServer:
             # strict: a server that constrains tool arguments to their schema (rec's flint does for strict tools)
             # then can't return the wrong field names. tool_choice is left to the server: some accept only "auto".
             body["tools"] = [{"type": "function", "function": {
-                "name": REPORT_TOOL, "description": "Report the reward rules found in the text.", "strict": True, "parameters": SCHEMA}}]
+                "name": answer.tool, "description": answer.description, "strict": True, "parameters": answer.schema}}]
         elif self.response_mode == "json_schema":
-            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "rules", "strict": True, "schema": SCHEMA}}
+            body["response_format"] = {"type": "json_schema", "json_schema": {"name": answer.name, "strict": True, "schema": answer.schema}}
         elif self.response_mode == "json_object":
             body["response_format"] = {"type": "json_object"}
         body.update({k: v for k, v in {**self.extra_body, **(extra_body or {})}.items() if k not in ("model", "messages")})
@@ -1064,7 +1084,7 @@ class ChatServer:
         called = False
         for call in message.get("tool_calls") or []:  # the answer, when it came as a function call
             function = (call or {}).get("function") or {}
-            if function.get("name") == REPORT_TOOL and function.get("arguments"):
+            if function.get("name") == answer.tool and function.get("arguments"):
                 arguments = function["arguments"]
                 content, called = (arguments if isinstance(arguments, str) else json.dumps(arguments)), True
                 break

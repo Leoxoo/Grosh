@@ -59,7 +59,8 @@ class AppCase(unittest.TestCase):
         self.paths = ui.Paths(seed=root / "seed.json", state=root / "state.json", cache=root / "cache", manual=root / "manual.json",
                               decisions=root / "review-decisions.json", options=root / "card-options.json",
                               catalog=root / "rewards-catalog.json", url_overrides=root / "url-overrides.json",
-                              extra_categories=root / "extra-categories.json")
+                              extra_categories=root / "extra-categories.json", color_decisions=root / "color-decisions.json",
+                              bank_colors=root / "bank-colors.json")
         self.cards = [card("bank-a", "Savor Rewards"), card("bank-b", "Other Card"), card("zed-c", "Zed Card", "Zed")]
         self.paths.seed.write_text(json.dumps({"cards": self.cards}))
         self.state: dict = {}
@@ -1026,6 +1027,50 @@ class ReviewTests(AppCase):
         self.assertIs(json.loads(self.paths.catalog.read_text())["cards"][0]["bonusesStack"], True)
         self.assertEqual(self.app.handle("POST", "/api/card-options", {}, {"cardId": "bank-a", "name": "x", "value": True})[0], 400)
         self.assertNotIn(fetch.CACHE, ui.Paths().options.parents)  # committed, like the decisions
+
+
+class ColorReviewTests(AppCase):
+    PNG = b"\x89PNG fake card art"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.paths.bank_colors.write_text(json.dumps({"Bank": "#DC241F"}))
+        self.give_page("bank-a")
+        fetch.write_json(self.paths.cache / "bank-a" / fetch.IMAGES_FILE, {"images": ["https://x.test/art.png"]})
+        web = {"https://x.test/robots.txt": fetch.Response(200, {"content-type": "text/plain"}, b"", ""),
+               "https://x.test/art.png": fetch.Response(200, {"content-type": "image/png"}, self.PNG, "")}
+        self.app.http_get = lambda url, headers: web.get(url) or fetch.Response(404, {}, b"", url)
+
+    def read(self, which: str = "missing") -> dict:
+        self.use(models=("good-model",), replies=('{"image": 1, "color": "#c9a45c"}',))
+        self.app.save_settings({"model": "good-model"})
+        self.app.start_job({"kind": "colors", "which": which})
+        return self.wait()
+
+    def test_reading_colors_proposes_one_that_waits_and_shows_its_bank_color_until_accepted(self):
+        self.assertEqual(self.read()["state"], "done")
+        row = next(r for r in self.app.overview()["cards"] if r["id"] == "bank-a")["color"]
+        self.assertEqual((row["proposed"], row["waiting"], row["shown"]), ("#C9A45C", True, "#DC241F"))
+        detail = self.app.card_detail("bank-a")["color"]
+        self.assertEqual([(i["file"], i["chosen"]) for i in detail["images"]], [("1.png", True)])
+        self.assertTrue(detail["images"][0]["data"].startswith("data:image/png;base64,"))
+        self.assertEqual(self.app.overview()["summary"]["colorsWaiting"], 1)
+
+    def test_accepting_or_fixing_a_color_settles_it_and_publish_ships_it(self):
+        self.read()
+        status, after = self.app.handle("POST", "/api/color", {}, {"cardId": "bank-a", "decision": "accept", "color": "#b0b0b0"})
+        self.assertEqual((status, after["accepted"], after["waiting"], after["shown"]), (200, "#B0B0B0", False, "#B0B0B0"))
+        with self.assertRaises(ui.Problem):  # its color is decided, so the default run has nothing to read
+            self.app.choose_cards({"kind": "colors", "which": "missing"})
+        status, problem = self.app.handle("POST", "/api/color", {}, {"cardId": "bank-a", "decision": "accept", "color": "grey"})
+        self.assertEqual(status, 400)
+
+    def test_note_card_images_reads_in_full_only_cards_without_them(self):
+        chosen, _ = self.app.choose_cards({"kind": "images", "which": "missing"})
+        self.assertEqual(chosen, [])
+        self.give_page("bank-b")
+        chosen, _ = self.app.choose_cards({"kind": "images", "which": "missing"})
+        self.assertEqual([c["id"] for c in chosen], ["bank-b"])
 
 
 class ServerTests(AppCase):
