@@ -2,8 +2,8 @@ import SwiftUI
 
 /// A catalog card before the user picks it, opened from the catalog search: the card in its Catalog color (ADR-0017)
 /// with its name, bank, kind, annual fee and Business; then what it earns, as a Card linked to it shows it (each rate
-/// opening its details and the bank's own words), its rotating quarters, what applies to the whole card, and the page it
-/// was checked on. Select, at the top right, picks it.
+/// opening its details and the bank's own words), its rotating quarters, and the page it was checked on. Select, at the
+/// top right, picks it.
 struct CatalogCardPreview: View {
     let choice: CatalogCardChoice
     let select: () -> Void
@@ -37,7 +37,15 @@ struct CatalogCardPreview: View {
             Section(Strings.Rewards.rewards) {
                 EarnedRateRows(page: page, rewards: rewards, currencyCode: Money.defaultCurrencyCode)
                 ForEach(page.choices) { choice in
-                    ChoiceRow(choice: choice)
+                    // Nothing can be chosen before the card is added, so the row opens the rate's details.
+                    NavigationLink {
+                        CardRateDetailView(
+                            rate: choice.rate, rewards: rewards, currencyCode: Money.defaultCurrencyCode,
+                            title: CardRateText.choice(choice).title
+                        )
+                    } label: {
+                        ChoiceRow(choice: choice)
+                    }
                 }
                 ConditionalRateRows(page: page, rewards: rewards, currencyCode: Money.defaultCurrencyCode)
                 if page.earned.isEmpty && page.choices.isEmpty && page.conditional.isEmpty
@@ -49,17 +57,6 @@ struct CatalogCardPreview: View {
 
             if !page.quarters.isEmpty {
                 QuartersSection(quarters: page.quarters, today: today)
-            }
-
-            if !card.cardConditions.isEmpty {
-                Section(Strings.Rewards.wholeCard) {
-                    ForEach(card.cardConditions, id: \.self) { condition in
-                        Text(verbatim: "\u{201C}\(condition)\u{201D}")
-                            .font(.footnote)
-                            .italic()
-                            .textSelection(.enabled)
-                    }
-                }
             }
 
             if let source = card.sourceUrl.flatMap(URL.init(string:)) {
