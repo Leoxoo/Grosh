@@ -78,13 +78,8 @@ private struct HomeMonthGraphContent: View {
                 otherIncome: otherIncome, side: $side, comparesWithLastYear: $comparesWithLastYear
             )
         } header: {
-            // As My Wallets' header: the title, and the link to the rest on the right.
-            HStack {
-                Text(Strings.Home.reports)
-                Spacer()
+            LinkedSectionHeader(Strings.Home.reports) {
                 Button(Strings.Home.seeReports) { isShowingReport = true }
-                    .font(.subheadline)
-                    .textCase(nil)
             }
         }
     }

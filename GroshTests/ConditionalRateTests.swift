@@ -270,6 +270,17 @@ struct ConditionalRateTests {
         #expect(texts.map(\.detail) == ["with Apple Pay", "at Amazon"])
     }
 
+    @Test func aRatePaidOneWayAtOneMerchantReadsAsBoth() throws {
+        let card = Fixture.card("test-both", "Both Ways", issuer: "Test Bank", kind: "cashback", rules: [
+            Fixture.rule(["everything-else"], 1),
+            Fixture.rule(["online-shopping"], 4, requires: ["activation"], paysWith: "PayPal", merchants: ["Amazon"]),
+        ])
+        let catalog = try Fixture.catalog(cards: [card])
+        let rewards = CardRewards(previewing: try #require(catalog.cards.first))
+        let text = try #require(rewards.page(on: TestStore.today).conditional.first.map(CardRateText.condition(of:)))
+        #expect(text == ("Online shopping", "with PayPal · at Amazon"))
+    }
+
     // MARK: Shown, never earned
 
     @Test func paidWithAndMerchantRatesAreShownAndNeverEarned() throws {

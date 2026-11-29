@@ -29,11 +29,11 @@ nonisolated enum CardRateText {
     }
 
     /// How a rate earned only paid a certain way or at certain merchants reads: what it is on ("Everything else",
-    /// "Online shopping"), then how it must be paid ("with PayPal") or where ("at Amazon").
+    /// "Online shopping"), then how it must be paid and where, as its Needs read (``need(_:)``): "with PayPal", "at
+    /// Amazon", or both, "with PayPal · at Amazon". Activation is left to the rate's own screen.
     static func condition(of rate: CardRate) -> (title: String, detail: String) {
-        let how = rate.rule?.paysWith.map { Strings.Rewards.withWay($0) }
-            ?? Strings.Rewards.atStores((rate.rule?.merchants ?? []).formatted(.list(type: .or)))
-        return (rate.reward.name, String(localized: how))
+        let how = rate.needs.filter { $0 != .activation }.map(need)
+        return (rate.reward.name, how.joined(separator: " · "))
     }
 
     /// How a rate on Your choice or the top category reads: what it is on, then why. "Gas" and "Your choice", "Gas" and

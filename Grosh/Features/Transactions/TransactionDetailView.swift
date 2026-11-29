@@ -62,23 +62,16 @@ struct TransactionDetailView: View {
         return List {
             Section {
                 TransactionDetailHeader(transaction: transaction)
-                FormFieldRow(title: Strings.Common.date, systemImage: "calendar") {
+                FormFieldRow(title: Strings.Common.date, systemImage: TransactionFieldSymbol.date) {
                     Text(transaction.day.date().formatted(date: .complete, time: .omitted))
                 }
                 if let wallet = transaction.wallet {
-                    FormFieldRow(
-                        compact: true,
-                        leading: SymbolCircle(symbolName: wallet.symbolName, color: wallet.color, size: 28)
-                            .accessibilityLabel(Text(Strings.Common.wallet))
-                    ) {
+                    FormFieldRow(compact: true, leading: WalletFieldMark(wallet: wallet, title: Strings.Common.wallet)) {
                         Text(wallet.name)
                     }
                 }
                 if let card = transaction.card {
-                    FormFieldRow(
-                        compact: true,
-                        leading: CardMark(card: card, height: 18).accessibilityLabel(Text(Strings.Common.card))
-                    ) {
+                    FormFieldRow(compact: true, leading: CardFieldMark(card: card, title: Strings.Common.card)) {
                         Text(card.displayName)
                     }
                 }
@@ -158,17 +151,17 @@ struct TransactionDetailView: View {
     @ViewBuilder
     private var detailNotes: some View {
         if !transaction.note.isEmpty {
-            FormFieldRow(title: Strings.Common.note, systemImage: "note.text") {
+            FormFieldRow(title: Strings.Common.note, systemImage: TransactionFieldSymbol.note) {
                 Text(transaction.note)
             }
         }
         if !transaction.withName.isEmpty {
-            FormFieldRow(title: Strings.Common.with, systemImage: "person.2") {
+            FormFieldRow(title: Strings.Common.with, systemImage: TransactionFieldSymbol.with) {
                 Text(transaction.withName)
             }
         }
         if !transaction.eventName.isEmpty {
-            FormFieldRow(title: Strings.Common.event, systemImage: "star") {
+            FormFieldRow(title: Strings.Common.event, systemImage: TransactionFieldSymbol.event) {
                 Text(transaction.eventName)
             }
         }

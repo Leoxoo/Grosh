@@ -149,37 +149,16 @@ enum CardRewardsAction: Identifiable {
     }
 }
 
-/// What a purchase in one Reward category earns: the Multiplier for a points or miles Card, the category, Edited when
-/// the user changed a rate in it, and the Effective rate on the right in a green Liquid Glass capsule. A cap or a
-/// single quarter is noted under the category. How several rates add up is on the row's own screen.
+/// What a purchase in one Reward category earns, as a ``RateRow``: the category, Edited when the user changed a rate in
+/// it, and a cap or a single quarter noted under it. How several rates add up is on the row's own screen.
 struct EarnedRateRow: View {
     let earning: PurchaseEarning
 
     var body: some View {
-        HStack(spacing: 8) {
-            if let multiplier = earning.multiplier {
-                Text(Strings.Rewards.multiplier(CardRateText.number(multiplier)))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(earning.reward.name)
-                    if earning.isEdited {
-                        Text(Strings.Rewards.edited)
-                            .capsuleBadge(.secondary, on: .secondary)
-                    }
-                }
-                if let detail = CardRateText.breakdown(of: earning) {
-                    Text(detail)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            EffectiveRateBadge(rate: CardRateText.percent(earning.effectiveRate))
-        }
-        .accessibilityElement(children: .combine)
+        RateRow(
+            title: earning.reward.name, detail: CardRateText.breakdown(of: earning), multiplier: earning.multiplier,
+            effectiveRate: earning.effectiveRate, isEdited: earning.isEdited
+        )
     }
 }
 
@@ -328,23 +307,33 @@ struct ChoiceRow: View {
     }
 }
 
-/// A rate that is more than a Reward category's: on Your choice or the top category, on rotating categories with no
-/// quarter yet, or paid a certain way or at certain merchants. The Multiplier for a points or miles Card, what it is on
-/// with why under it, and the Effective rate on the right in the green Liquid Glass capsule, as every rate on the page.
+/// One rate as every rate on a Card's page and in a catalog card's preview reads: the Multiplier for a points or miles
+/// Card, what it is on, Edited when the user changed it, why or a note under it, and the Effective rate on the right in
+/// the green Liquid Glass capsule. A Reward category's own rate (``EarnedRateRow``, ``CardRateRow``), and a rate that is
+/// more than one: on Your choice or the top category, on rotating categories with no quarter yet, or paid a certain way
+/// or at certain merchants.
 struct RateRow: View {
     let title: String
-    let detail: String?
-    let rate: CardRate
+    var detail: String?
+    let multiplier: Double?
+    let effectiveRate: Double
+    var isEdited = false
 
     var body: some View {
         HStack(spacing: 8) {
-            if let multiplier = rate.multiplier {
+            if let multiplier {
                 Text(Strings.Rewards.multiplier(CardRateText.number(multiplier)))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title)
+                HStack(spacing: 6) {
+                    Text(verbatim: title)
+                    if isEdited {
+                        Text(Strings.Rewards.edited)
+                            .capsuleBadge(.secondary, on: .secondary)
+                    }
+                }
                 if let detail {
                     Text(verbatim: detail)
                         .font(.footnote)
@@ -352,9 +341,19 @@ struct RateRow: View {
                 }
             }
             Spacer()
-            EffectiveRateBadge(rate: CardRateText.percent(rate.effectiveRate))
+            EffectiveRateBadge(rate: CardRateText.percent(effectiveRate))
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension RateRow {
+    /// `rate` read as `title`, with `detail` under it.
+    init(title: String, detail: String?, rate: CardRate) {
+        self.init(
+            title: title, detail: detail, multiplier: rate.multiplier, effectiveRate: rate.effectiveRate,
+            isEdited: rate.isEdited
+        )
     }
 }
 
@@ -458,27 +457,12 @@ private struct YourChoiceView: View {
     }
 }
 
-/// One rate: the Multiplier for a points or miles Card, the Reward category, and the Effective rate on the right in a
-/// green Liquid Glass capsule, as on the Card's page.
+/// One rate as a ``RateRow`` on its Reward category, as on the Card's page.
 struct CardRateRow: View {
     let rate: CardRate
 
     var body: some View {
-        HStack(spacing: 8) {
-            if let multiplier = rate.multiplier {
-                Text(Strings.Rewards.multiplier(CardRateText.number(multiplier)))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            Text(rate.reward.name)
-            if rate.isEdited {
-                Text(Strings.Rewards.edited)
-                    .capsuleBadge(.secondary, on: .secondary)
-            }
-            Spacer()
-            EffectiveRateBadge(rate: CardRateText.percent(rate.effectiveRate))
-        }
-        .accessibilityElement(children: .combine)
+        RateRow(title: rate.reward.name, detail: nil, rate: rate)
     }
 }
 

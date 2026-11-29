@@ -62,8 +62,7 @@ struct CardPicker: View {
     @ViewBuilder
     private var cardRowMark: some View {
         if let selection {
-            mark(of: selection)
-                .accessibilityLabel(Text(title))
+            CardFieldMark(card: selection, title: title)
         } else {
             FieldLabel(title: title, systemImage: systemImage)
         }

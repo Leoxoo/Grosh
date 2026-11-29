@@ -43,12 +43,8 @@ private struct HomeContent: View {
                         WalletRow(wallet: wallet, balances: balances)
                     }
                 } header: {
-                    HStack {
-                        Text(Strings.Home.myWallets)
-                        Spacer()
+                    LinkedSectionHeader(Strings.Home.myWallets) {
                         NavigationLink(Strings.Home.seeAll) { WalletListView() }
-                            .font(.subheadline)
-                            .textCase(nil)
                     }
                 }
 
