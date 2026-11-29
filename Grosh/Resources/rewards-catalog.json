@@ -1,4 +1,15 @@
 {
+  "bankColors": {
+    "American Express": "#006FCF",
+    "Bank of America": "#DC241F",
+    "Chase": "#117ACA",
+    "Citi": "#056DAE",
+    "Discover": "#FF6000",
+    "Goldman Sachs": "#7399C6",
+    "Navy Federal": "#003366",
+    "Synchrony": "#FBC600",
+    "Wells Fargo": "#D71E28"
+  },
   "cards": [
     {
       "annualFee": 0,
@@ -1479,6 +1490,10 @@
       "verifiedAt": "2026-11-15"
     }
   ],
+  "catalogVersion": {
+    "major": 1,
+    "minor": 1
+  },
   "formatVersion": 1,
-  "publishedAt": "2026-11-15"
+  "publishedAt": "2026-11-28"
 }

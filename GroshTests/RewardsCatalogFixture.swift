@@ -25,11 +25,12 @@ enum RewardsCatalogFixture {
     }
 
     static func card(
-        _ id: String, _ name: String, issuer: String, kind: String, network: String? = "Visa", annualFee: Double = 0,
-        rules: [[String: Any?]]
+        _ id: String, _ name: String, issuer: String, kind: String, network: String? = "Visa", annualFee: Double? = 0,
+        isBusiness: Bool = false, color: String? = nil, rules: [[String: Any?]] = []
     ) -> [String: Any?] {
         [
-            "id": id, "name": name, "issuer": issuer, "network": network, "isBusiness": false, "annualFee": annualFee,
+            "id": id, "name": name, "issuer": issuer, "network": network, "isBusiness": isBusiness, "annualFee": annualFee,
+            "color": color,
             "rewardKind": kind, "rewardProgram": kind == "cashback" ? nil : "TEST_POINTS", "baseEarnRate": 1,
             "discontinued": false, "sourceUrl": "https://bank.test/card", "verifiedAt": "2026-11-01",
             "cardConditions": [], "bonusesStack": false, "rules": rules,

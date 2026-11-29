@@ -105,9 +105,12 @@ nonisolated extension CardDraft {
     static var new: CardDraft { CardDraft(name: "", kind: .credit, payingWallet: nil) }
 
     /// A new Card linked to `entry`, as Add Card starts it once the user picks that entry: named as the catalog names
-    /// it.
-    static func new(from entry: CatalogCard) -> CardDraft {
-        var draft = CardDraft(name: entry.name, kind: .credit, payingWallet: nil)
+    /// it, in the Palette color nearest its Catalog color in `catalog` (``RewardsCatalog/catalogColor(of:)``), or blue
+    /// without one. Only a Card being added takes it: linking a Card that exists, or Change catalog card, leaves its
+    /// color alone.
+    static func new(from entry: CatalogCard, in catalog: RewardsCatalog) -> CardDraft {
+        let color = catalog.catalogColor(of: entry)?.nearestPaletteColor ?? .blue
+        var draft = CardDraft(name: entry.name, kind: .credit, payingWallet: nil, color: color)
         draft.catalogCard = entry
         return draft
     }

@@ -129,3 +129,8 @@ extension PaletteColor {
         }
     }
 }
+
+extension RGBColor {
+    /// The catalog's color as it is, for a Catalog color swatch or a Bank color dot (ADR-0017).
+    var color: Color { Color(red: red, green: green, blue: blue) }
+}

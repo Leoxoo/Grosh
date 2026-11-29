@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A local web page for the rewards catalog pipeline: see every card, pick the model, run and watch jobs.
 
-    python3 tools/rewards-catalog/pipeline/ui.py            # then open http://127.0.0.1:8765
+    tools/rewards-catalog/start                              # opens http://127.0.0.1:8765 in your browser
+    python3 tools/rewards-catalog/pipeline/ui.py            # the same, without opening it
     python3 tools/rewards-catalog/pipeline/ui.py --port 9000
 
 It runs the same code as fetch.py and extract.py, on the same files, so the command line and the
@@ -23,10 +24,13 @@ What the page does:
   - shows every card's fetch and extraction status, and for one card: the rules found, what was
     rejected and why, any error, the page's rate lines, and a "try" that shows the model's raw reply;
   - reviews: every rule with its quote, source and warnings, to accept or reject (review.py), and
-    publishes the accepted ones to rewards-catalog.json (publish.py).
+    publishes the accepted ones to rewards-catalog.json (publish.py);
+  - reads each card's color from its card art ("read card colors", colors.py), after extracting too, and
+    shows it beside the image it came from to accept, reject or fix.
 """
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -35,6 +39,7 @@ import threading
 import time
 import traceback
 import urllib.request
+import webbrowser
 from dataclasses import dataclass
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -42,6 +47,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).parent))
+import colors  # noqa: E402
 import extract  # noqa: E402
 import fetch  # noqa: E402
 import publish  # noqa: E402
@@ -60,11 +66,12 @@ class Paths:
     state: Path = fetch.STATE
     cache: Path = fetch.CACHE
     manual: Path = extract.MANUAL_RULES
-    decisions: Path = review.DECISIONS  # committed: a person's accept or reject on each rule
+    decisions: Path = review.DECISIONS  # committed: a person's accept or reject on each rule, and on each card's color
     options: Path = review.OPTIONS  # committed: what a person turned on for a whole card (bonuses add up)
     url_overrides: Path = fetch.INPUTS / "url-overrides.json"  # committed: {card id: the page to read for it}, applied by build_seed.py
     extra_categories: Path = extract.EXTRA_CATEGORIES  # committed: the catalog categories a person added on this page
     catalog: Path = publish.OUT  # committed, in Grosh/Resources: the accepted rules, as the app reads and bundles them
+    bank_colors: Path = colors.BANK_COLORS  # committed, written by hand: each bank's Bank color
 
     @property
     def candidates(self) -> Path:
@@ -73,6 +80,10 @@ class Paths:
     @property
     def settings(self) -> Path:
         return self.cache / "ui-settings.json"
+
+    @property
+    def color_proposals(self) -> Path:
+        return self.cache / "colors"
 
 
 def default_settings() -> dict:
@@ -364,6 +375,7 @@ class App:
         cards, state, settings = self.cards(), fetch.read_json(self.paths.state, {}), self.settings()
         manual = fetch.read_json(self.paths.manual, {})
         decisions = review.load_decisions(self.paths.decisions)
+        color_decisions, bank_colors = colors.load_decisions(self.paths.decisions), self._bank_colors()
         rows = []
         for card in cards:
             entry = state.get(card["id"], {})
@@ -394,9 +406,10 @@ class App:
                 "pending": pending,
                 # how many of its rules wait for a person, or were accepted or rejected (None: nothing to review)
                 "review": self._counts(card["id"], candidate, decisions),
+                "color": self._color_row(card, color_decisions, bank_colors),
             })
         summary: dict[str, int] = {"cards": len(rows), "fetched": 0, "pending": 0, "extracted": 0, "failed": 0,
-                                   **dict.fromkeys(review.COUNTS, 0)}
+                                   "colorsWaiting": 0, **dict.fromkeys(review.COUNTS, 0)}
         for row in rows:
             summary["fetched"] += row["fetch"]["hasPage"]
             summary["pending"] += row["pending"]
@@ -404,11 +417,57 @@ class App:
             summary["failed"] += bool(row["extract"] and row["extract"]["status"] == "failed")
             for name, count in (row["review"] or {}).items():
                 summary[name] += count
+            summary["colorsWaiting"] += row["color"]["waiting"]
         return {
             "cards": rows, "summary": summary, "settings": public_settings(settings), "promptVersion": extract.PROMPT_VERSION,
             "catalog": catalog_terms(),
             "job": self.job.snapshot(with_log=False) if self.job else None,
         }
+
+    def _bank_colors(self) -> dict[str, str]:
+        try:
+            return colors.load_bank_colors(self.paths.bank_colors)
+        except ValueError as problem:
+            raise Problem(str(problem)) from problem
+
+    def color_proposal(self, card_id: str) -> dict | None:
+        return fetch.read_json(self.paths.color_proposals / f"{card_id}.json", None)
+
+    def _color_row(self, card: dict, decisions: dict, bank_colors: dict) -> dict:
+        """Where a card's color stands: what it shows (the accepted color, else its Bank color), the model's proposal,
+        and whether that waits for a person."""
+        proposal, decided = self.color_proposal(card["id"]), decisions.get(card["id"])
+        accepted = colors.accepted_color(card["id"], decisions)
+        return {"shown": accepted or bank_colors.get(card["issuer"]), "accepted": accepted,
+                "bankColor": bank_colors.get(card["issuer"]), "status": (proposal or {}).get("status"),
+                "proposed": (proposal or {}).get("color"), "waiting": colors.waiting(proposal, decided),
+                "imagesNoted": fetch.images_noted(card["id"], self.paths.cache)}
+
+    def _color_detail(self, card: dict) -> dict:
+        """A card's color for its view: where it stands (_color_row), the decision, the proposal, and the images the model
+        was shown, each as data the page can show (they are in cache/, which the page can't read)."""
+        proposal, decisions = self.color_proposal(card["id"]), colors.load_decisions(self.paths.decisions)
+        folder = self.paths.cache / card["id"] / "images"
+        types = {extension: kind for kind, extension in colors.IMAGE_TYPES.items()}
+        images = []
+        for path in sorted(folder.iterdir()) if folder.exists() else []:
+            kind = types.get(path.suffix.lstrip("."))
+            if kind:
+                images.append({"file": path.name, "chosen": bool(proposal and proposal.get("imageFile") == path.name),
+                               "data": f"data:{kind};base64,{base64.b64encode(path.read_bytes()).decode()}"})
+        return {**self._color_row(card, decisions, self._bank_colors()), "proposal": proposal,
+                "decision": decisions.get(card["id"]), "images": images}
+
+    def decide_color(self, body: dict) -> dict:
+        """Accept a card's proposed color, or one the person typed (`color`), or reject it (colors.decide)."""
+        card = self.card(str(body.get("cardId")))
+        color = body.get("color") or None
+        try:
+            colors.decide(card["id"], self.color_proposal(card["id"]), str(body.get("decision")), color,
+                          self.paths.decisions, date.today().isoformat())
+        except ValueError as problem:
+            raise Problem(str(problem)) from problem
+        return self._color_detail(card)
 
     @staticmethod
     def _counts(card_id: str, candidate: dict | None, decisions: dict) -> dict | None:
@@ -433,6 +492,7 @@ class App:
             "review": review.card_review(candidate or review.empty_candidate(card_id), review.load_decisions(self.paths.decisions)),
             "manual": fetch.read_json(self.paths.manual, {}).get(card_id), "page": page,
             "options": review.load_options(self.paths.options).get(card_id, {}),
+            "color": self._color_detail(card),
         }
 
     def set_card_url(self, body: dict) -> dict:
@@ -529,6 +589,7 @@ class App:
         kept = []
         document = publish.publish(self.paths, kept=kept)
         return {"cards": len(document["cards"]), "rules": sum(len(c["rules"]) for c in document["cards"]),
+                "version": publish.version_text(document["catalogVersion"]),
                 "publishedAt": document["publishedAt"], "file": self.paths.catalog.name,
                 "kept": [{"id": card["id"], "status": card["status"], "lost": len(card["lost"])} for card in kept]}
 
@@ -635,8 +696,23 @@ class App:
                 raise Problem("No card has a rotating bonus yet: extract rules first.")
             chosen = fetch.select(cards, rotating, "", None)
             return chosen, f"{len(chosen)} card(s) with a rotating bonus"
+        if kind == "images":
+            chosen = fetch.select(cards, [], "", None, state, cache=self.paths.cache, images=True)
+            return chosen, "cards fetched before their card images were noted"
+        if kind == "colors" and which != "ids":
+            chosen = colors.choose(cards, self.paths.cache, colors.load_decisions(self.paths.decisions), [], "", which == "all")
+            if not chosen:
+                raise Problem("No card to read: fetch pages first (Note card images, for cards fetched before).")
+            return chosen, {"all": "every card with noted images", "missing": "cards without an accepted color"}[which]
         if which == "ids":
             chosen = [card for card in cards if card["id"] in set(ids)]
+            if kind == "colors":
+                ticked = len(chosen)
+                chosen = [c for c in chosen if fetch.images_noted(c["id"], self.paths.cache)]
+                if ids and not chosen:
+                    raise Problem("None of the ticked cards has its card images noted. Fetch them first.")
+                if len(chosen) < ticked:
+                    return chosen, f"{len(chosen)} ticked card(s); {ticked - len(chosen)} skipped, no images noted (fetch them first)"
             if kind == "extract":
                 manual_ids = set(fetch.read_json(self.paths.manual, {}))
                 ticked = len(chosen)
@@ -668,6 +744,8 @@ class App:
             "fetch": ("Fetch pages", ("ids", "missing", "retry", "all"), self._run_fetch),
             "extract": ("Extract rules", ("ids", "pending", "all"), self._run_extract),
             "refresh": ("Refresh rotating cards", ("rotating",), self._run_refresh),
+            "images": ("Note card images", ("missing",), self._run_images),
+            "colors": ("Read card colors", ("ids", "missing", "all"), self._run_colors),
         }
         kind = body.get("kind")
         if kind not in kinds:
@@ -701,7 +779,46 @@ class App:
         self._guarded(job, lambda: self._fetch_pages(job, chosen))
 
     def _run_extract(self, job: Job, chosen: list[dict], force: bool) -> None:
-        self._guarded(job, lambda: self._extract_rules(job, chosen, force))
+        """Extract the chosen cards, then read the colors of those without an accepted color: the normal run
+        brings a new card's color in too. A color is never a reason to ask about a card's rules again."""
+        def work() -> None:
+            self._extract_rules(job, chosen, force)
+            self._colors_after(job, chosen)
+        self._guarded(job, work)
+
+    def _run_images(self, job: Job, chosen: list[dict], force: bool) -> None:
+        self._guarded(job, lambda: self._fetch_pages(job, chosen, full_read=True))
+
+    def _run_colors(self, job: Job, chosen: list[dict], force: bool) -> None:
+        self._guarded(job, lambda: self._read_colors(job, chosen, force))
+
+    def _colors_after(self, job: Job, chosen: list[dict]) -> None:
+        """Read the colors of the chosen cards that have images noted and no accepted color, as a stage of its own. With
+        the model server down this only warns: the run it follows did what it was for, and colors can be read later."""
+        undecided = colors.choose(chosen, self.paths.cache, colors.load_decisions(self.paths.decisions), [], "", False)
+        if not undecided or job.stop.is_set():
+            return
+        job.next_stage(len(undecided))
+        job.log(f"Reading the colors of {len(undecided)} card(s) without an accepted color")
+        try:
+            self._read_colors(job, undecided, force=False)
+        except extract.ServerProblem as problem:
+            job.log(f"Colors not read: {problem}", "warn")
+
+    def _read_colors(self, job: Job, chosen: list[dict], force: bool) -> None:
+        client = self.client(self.settings())
+        extract.check_server(client)
+        names = {card["id"]: card["name"] for card in chosen}
+
+        def emit(card: dict, proposal: dict) -> None:
+            detail = proposal.get("color") or proposal.get("error") or ""
+            job.card_done(names[card["id"]], f"color {proposal['status']}", detail, "error" if proposal["status"] == "failed" else "info")
+
+        def before(card: dict) -> None:
+            job.start_card(card["name"], f"reading its color · {client.model}")
+
+        colors.run(chosen, client, self.paths.cache, self.paths.color_proposals, self.http_get,
+                   fetch.Throttle(self.throttle_delay), force, emit, should_stop=job.stop.is_set, before_each=before)
 
     def _run_refresh(self, job: Job, chosen: list[dict], force: bool) -> None:
         """Fetch the chosen cards, extract those whose page, model or prompt changed, then say where each stands.
@@ -725,6 +842,7 @@ class App:
             self._report_quarters(job, chosen, fetched, not_extracted)
             if server_problem:
                 raise server_problem
+            self._colors_after(job, ready)
 
         self._guarded(job, work)
 
@@ -741,7 +859,7 @@ class App:
             job.log(traceback.format_exc(limit=3), "error")
             job.finish("failed", f"{type(problem).__name__}: {problem}")
 
-    def _fetch_pages(self, job: Job, chosen: list[dict]) -> fetch.RunSummary:
+    def _fetch_pages(self, job: Job, chosen: list[dict], full_read: bool = False) -> fetch.RunSummary:
         state = fetch.read_json(self.paths.state, {})
         names = {card["id"]: card["name"] for card in chosen}
 
@@ -757,7 +875,7 @@ class App:
         render = fetch.render_with_browser if self.settings()["browser"] else None
         return fetch.run(chosen, state, self.paths.cache, self.http_get, fetch.Throttle(self.throttle_delay),
                          date.today().isoformat(), after_each=after, before_each=before, should_stop=job.stop.is_set,
-                         render=render)
+                         render=render, full_read=full_read)
 
     def _extract_rules(self, job: Job, chosen: list[dict], force: bool) -> None:
         settings = self.settings()
@@ -897,6 +1015,8 @@ class App:
                 return self.set_card_url(body)
             if path == "/api/card-options":
                 return self.set_card_option(body)
+            if path == "/api/color":
+                return self.decide_color(body)
             if path == "/api/category":
                 return self.add_category(body)
             if path == "/api/test-model":
@@ -975,10 +1095,14 @@ def make_handler(app: App):
 def main() -> None:
     parser = argparse.ArgumentParser(description="A local web page for the rewards catalog pipeline.")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--open", action="store_true", help="open the page in the default browser once it is listening")
     args = parser.parse_args()
     app = App()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(app))
-    print(f"Rewards catalog page: http://127.0.0.1:{args.port}   (Ctrl-C to stop)", flush=True)
+    address = f"http://127.0.0.1:{args.port}"
+    print(f"Rewards catalog page: {address}   (Ctrl-C to stop)", flush=True)
+    if args.open:
+        webbrowser.open(address)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

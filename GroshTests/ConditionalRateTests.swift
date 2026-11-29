@@ -48,7 +48,7 @@ struct ConditionalRateTests {
 
     private func linked(_ card: [String: Any?], statementDay: Int? = nil) throws -> (Card, RewardsCatalog) {
         let catalog = try Fixture.catalog(cards: [card])
-        var draft = CardDraft.new(from: try #require(catalog.cards.first))
+        var draft = CardDraft.new(from: try #require(catalog.cards.first), in: catalog)
         draft.payingWallet = store.checking
         if let statementDay {
             draft.hasStatementDate = true
@@ -242,7 +242,7 @@ struct ConditionalRateTests {
 
     @Test func paidWithAndMerchantRatesAreShownAndNeverEarned() throws {
         let catalog = try Fixture.catalog(cards: [Fixture.savory])
-        var draft = CardDraft.new(from: try #require(catalog.cards.first))
+        var draft = CardDraft.new(from: try #require(catalog.cards.first), in: catalog)
         draft.payingWallet = store.checking
         let card = try Card.create(draft, in: store.context)
         let page = CardRewards(of: card, in: catalog).page(on: TestStore.today)
@@ -313,7 +313,7 @@ struct ConditionalRateTests {
 
     @Test func changingCatalogCardRemovesYourChoice() throws {
         let catalog = try Fixture.catalog(cards: [Self.flex(), Self.customized])
-        var draft = CardDraft.new(from: try #require(catalog.card("test-customized")))
+        var draft = CardDraft.new(from: try #require(catalog.card("test-customized")), in: catalog)
         draft.payingWallet = store.checking
         let card = try Card.create(draft, in: store.context)
         let key = try #require(CardRewards(of: card, in: catalog).page(on: TestStore.today).choices.first?.key)

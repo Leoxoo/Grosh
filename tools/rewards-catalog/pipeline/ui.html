@@ -76,6 +76,12 @@
   .rule.rejected { border-color: var(--bad); }
   .rule.accepted { border-color: var(--ok); }
   .rule .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  .swatch { display: inline-block; width: 30px; height: 19px; border-radius: 3px; border: 1px solid var(--line); vertical-align: middle; flex: none; }
+  .swatch.none { background: repeating-linear-gradient(45deg, var(--neutral-bg) 0 4px, var(--panel) 4px 8px); }
+  .art { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .art figure { margin: 0; display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+  .art img { max-width: 160px; max-height: 110px; border-radius: 6px; border: 2px solid transparent; background: var(--neutral-bg); }
+  .art figure.chosen img { border-color: var(--accent); }
   .earn { width: 100%; border: 1px solid var(--line); border-radius: 8px; }
   .earn td, .earn th { padding: 8px 10px; } .earn tr.waiting td { opacity: .55; } .earn .rate { font-size: 18px; font-weight: 700; white-space: nowrap; }
   .fix { display: grid; gap: 10px; margin-top: 10px; padding: 10px 12px; background: var(--bg); border-radius: 8px; }
@@ -183,12 +189,18 @@
         <button data-job="fetch:retry">Retry failed</button>
         <button data-job="fetch:ids">Ticked</button>
         <button data-job="fetch:all">All</button>
+        <button data-job="images:missing" title="Reads in full the pages of cards fetched before their card images were noted. Their text, and so their rules, stay as they are.">Note card images</button>
       </div>
       <div class="group"><span class="name">Extract rules</span>
         <button data-job="extract:pending" class="primary" id="extractPending">What needs it</button>
         <button data-job="extract:ids">Ticked</button>
         <button data-job="extract:ids:force" title="Asks the model again about the ticked cards, even those already extracted">Redo ticked</button>
         <button data-job="extract:all:force">Redo all</button>
+      </div>
+      <div class="group"><span class="name">Read card colors</span>
+        <button data-job="colors:missing" title="Shows the model each card's images and asks for its color. Only cards without an accepted color; never asks about rules.">Not accepted yet</button>
+        <button data-job="colors:ids">Ticked</button>
+        <button data-job="colors:all:force" title="Asks again about every card with noted images, even where nothing changed">Redo all</button>
       </div>
       <div class="group"><span class="name">Quarter</span>
         <button data-job="refresh:rotating" title="Fetches only the cards with a rotating bonus, extracts the ones that changed, and says which quarters wait for review">Refresh rotating cards</button>
@@ -227,6 +239,7 @@
           <option value="rules">Has rules</option>
           <option value="norules">Fetched, no rules</option>
           <option value="review">Rules waiting for review</option>
+          <option value="colors">Colors waiting for review</option>
         </select>
       </label>
       <button id="tickShown" type="button">Tick shown</button>
@@ -263,6 +276,7 @@ function h(tag, attrs, ...kids) {
 // Like el.replaceChildren, but accepts nested lists and skips null/false, which replaceChildren would print as text.
 const fill = (el, ...kids) => el.replaceChildren(...kids.flat(Infinity).filter((k) => k != null && k !== false));
 const chip = (text, kind) => h("span", { class: "chip" + (kind ? " " + kind : ""), text });
+const swatch = (color, title) => h("span", { class: "swatch" + (color ? "" : " none"), style: color ? `background: ${color}` : null, title: title || color || "no color: shown gray in the app" });
 
 async function api(method, path, body) {
   const res = await fetch(path, {
@@ -388,7 +402,7 @@ async function loadOverview() {
   state.overview = data;
   const s = data.summary;
   $("summary").textContent = `${s.cards} cards · ${s.fetched} with a fetched page · ${s.extracted} with rules extracted · ${s.pending} need extracting with ${data.settings.model} · ${s.failed} failed`;
-  $("reviewSummary").textContent = `Review: ${s.waiting} rule${s.waiting === 1 ? "" : "s"} waiting · ${s.accept} accepted · ${s.reject} rejected. Open a card to review it; only accepted rules are published.`;
+  $("reviewSummary").textContent = `Review: ${s.waiting} rule${s.waiting === 1 ? "" : "s"} waiting · ${s.accept} accepted · ${s.reject} rejected. Open a card to review it; only accepted rules are published.${s.colorsWaiting ? ` · ${s.colorsWaiting} card color${s.colorsWaiting === 1 ? "" : "s"} waiting` : ""}`;
   const issuers = [...new Set(data.cards.map((c) => c.issuer))].sort();
   const current = $("issuer").value;
   $("issuer").replaceChildren(h("option", { value: "", text: "All issuers" }), ...issuers.map((i) => h("option", { value: i, text: i })));
@@ -409,6 +423,7 @@ function visibleCards() {
       case "rules": return ex && ex.rules > 0;
       case "norules": return c.fetch.hasPage && ex && ex.rules === 0;
       case "review": return c.review && c.review.waiting > 0;
+      case "colors": return c.color.waiting;
       default: return true;
     }
   });
@@ -426,7 +441,7 @@ function renderRows() {
     return h("tr", { tabindex: "0", class: state.open === c.id ? "open" : "", onclick: () => openCard(c.id),
                      onkeydown: (e) => { if (e.key === "Enter") openCard(c.id); } },
       h("td", { class: "check" }, box),
-      h("td", {}, h("div", { class: "stack" }, h("strong", { text: c.name }),
+      h("td", {}, h("div", { class: "stack" }, h("span", {}, swatch(c.color.shown), " ", h("strong", { text: c.name }), c.color.waiting ? [" ", chip("color to review", "info")] : null),
         h("span", { class: "small muted" }, c.issuer + " · " + c.kind, c.handEntered ? " · " : "", c.handEntered ? chip("hand-entered", "info") : null),
         c.needsInfo ? h("span", { title: c.needsInfo }, chip("needs info: a decision from you", "warn")) : null)),
       h("td", {}, h("div", { class: "stack" },
@@ -456,7 +471,8 @@ document.querySelectorAll("[data-job]").forEach((b) => {
   b.onclick = async () => {
     const [kind, which, force] = b.dataset.job.split(":");
     const asking = which === "ids" ? `the ${state.ticked.size} ticked card${state.ticked.size === 1 ? "" : "s"}` : "every card with a page";
-    if (force && !confirm(`Redo extraction for ${asking}? This asks the model about ${which === "ids" ? "them" : "all of them"} again, even where nothing changed.`)) return;
+    const what = kind === "colors" ? "reading the colors" : "extraction";
+    if (force && !confirm(`Redo ${what} for ${asking}? This asks the model about ${which === "ids" ? "them" : "all of them"} again, even where nothing changed.`)) return;
     if (!(await storeSettings())) return;
     try {
       state.logNext = 0; $("log").replaceChildren();
@@ -914,6 +930,7 @@ async function openCard(id, quiet) {
     h("h3", { text: "In the app" }),
     rv && rv.rules.length ? appPreview(rv) : h("p", { class: "muted small", text: cand ? "No rules found on this page." : "Not extracted yet: fetch the page, then extract its rules." }),
     rv && rv.rules.length ? stackingBox(id, d, rv) : null,
+    colorBox(id, d.color),
     rv && rv.cardConditions.length ? [h("h3", { text: "Applies to the whole card" }), h("ul", { class: "small" }, rv.cardConditions.map((t) => h("li", { text: t })))] : null,
     rv ? [
       h("h3", { text: `Review · ${rv.counts.waiting} waiting · ${rv.counts.accept} accepted · ${rv.counts.reject} rejected` }),
@@ -938,6 +955,34 @@ async function openCard(id, quiet) {
   if (quiet) drawer.scrollTop = scroll;
   renderCardJob();
 }
+const colorStatus = { ok: "the model chose an image", "no-card": "none of the images is the card", "no-images": "no card images on its page",
+                      failed: "the model's answer broke a check" };
+function colorBox(id, col) {
+  const box = h("div", {}), p = col.proposal, decided = col.decision;
+  const typed = h("input", { type: "text", placeholder: "#RRGGBB", value: (decided && decided.color) || (p && p.color) || "", style: "width: 100px", "aria-label": "Card color" });
+  const send = async (decision, color) => {
+    try { await api("POST", "/api/color", { cardId: id, decision, color }); await loadOverview(); openCard(id, true); }
+    catch (e) { alert(e.message); }
+  };
+  const verdict = decided ? (decided.decision === "accept" ? chip(`accepted ${decided.color}`, "ok") : chip("rejected", "bad")) : null;
+  fill(box,
+    h("h3", { text: "Card color" }),
+    h("div", { class: "row" }, swatch(col.shown), h("span", { class: "small", text: col.accepted
+      ? `In the app: ${col.accepted}, as accepted.` : col.bankColor ? `In the app: its bank's color, ${col.bankColor}, until one is accepted.` : "In the app: gray, until one is accepted (its bank has no color in bank-colors.json)." })),
+    p ? h("div", { class: "rule" + (decided && !col.waiting ? (decided.decision === "accept" ? " accepted" : " rejected") : "") },
+      h("div", { class: "head" }, p.color ? swatch(p.color) : null, h("span", { class: "what", text: p.color ? `Proposed ${p.color}` : colorStatus[p.status] || p.status }),
+        h("span", { class: "small muted", text: `${p.model} · ${p.proposedAt}` }), col.waiting ? chip("waiting", "info") : verdict),
+      p.error ? h("div", { class: "result bad", text: p.error }) : null,
+      col.images.length ? h("div", { class: "art" }, col.images.map((img, n) => h("figure", { class: img.chosen ? "chosen" : "" },
+        h("img", { src: img.data, alt: `Image ${n + 1}` }), h("figcaption", { text: `${n + 1}${img.chosen ? " · chosen" : ""}` })))) : null,
+      h("div", { class: "actions" },
+        p.color ? h("button", { type: "button", class: "primary", text: "Accept", onclick: () => send("accept") }) : null,
+        h("button", { type: "button", text: "Reject", title: "No color of its own: the app shows its bank's", onclick: () => send("reject") }),
+        typed, h("button", { type: "button", text: "Use this color", onclick: () => send("accept", typed.value.trim()) })))
+      : h("div", { class: "row" }, h("span", { class: "small muted", text: col.imagesNoted ? "Not read yet: Read card colors › Ticked, or type one." : "No card images noted yet: fetch the page (Note card images, for a card fetched before)." }),
+          verdict, typed, h("button", { type: "button", text: "Use this color", onclick: () => send("accept", typed.value.trim()) })));
+  return box;
+}
 function renderTry(el, r) {
   const parts = [h("p", { class: "small muted", text: `${r.chunks} part(s) of the page could state a rate; this used the first. Prompt ${(r.promptChars || 0).toLocaleString()} characters.${r.seconds != null ? " Answered in " + r.seconds + "s." : ""}` })];
   if (r.meta && r.meta.finishReason !== undefined) parts.push(h("p", { class: "small muted", text: `Ended with "${r.meta.finishReason}" · ${((r.meta.usage || {}).completion_tokens ?? "?")} of ${r.meta.maxTokens} reply tokens used${r.meta.reasoningChars ? " · " + r.meta.reasoningChars + " characters of reasoning text" : ""}` }));
@@ -960,7 +1005,7 @@ $("publish").onclick = async (e) => {
   e.target.disabled = true;
   try {
     const p = await api("POST", "/api/publish");
-    $("publishResult").textContent = `Wrote ${p.rules} accepted rule${p.rules === 1 ? "" : "s"} on ${p.cards} card${p.cards === 1 ? "" : "s"} to ${p.file} (${p.publishedAt})` +
+    $("publishResult").textContent = `Catalog version ${p.version}: wrote ${p.rules} accepted rule${p.rules === 1 ? "" : "s"} on ${p.cards} card${p.cards === 1 ? "" : "s"} to ${p.file} (${p.publishedAt})` +
       (p.kept.length ? `. Kept as published, because the new rules would lose ${p.kept.reduce((n, c) => n + c.lost, 0)} published rule(s): ${p.kept.map((c) => `${c.id} (${c.status || "no status"})`).join(", ")}` : "");
   } catch (err) { alert(err.message); }
   e.target.disabled = false;

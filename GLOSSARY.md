@@ -257,6 +257,22 @@ Today's total on a Month graph tab plus what the Recurring transactions still ha
 The file of known credit cards and what each earns (`rewards-catalog.json`), built outside the app from issuers' pages and shipped with it. A Card can be linked to a **Catalog card**, one entry in it; the Card stays the user's label.
 _Avoid_: Card database, rewards data
 
+**Catalog version**:
+Which Rewards catalog the app ships, shown as a major number and a minor number with two digits at least: 1.01, 1.02 … 1.99, 1.100. The minor number goes up by one each time the published catalog changes; the major number goes up only when the developer decides, and the minor number then starts again (2.01). It is shown under the list of catalog cards and in Settings.
+_Avoid_: Format version (that is the file's shape, which an older app may not read), catalog date
+
+**Bank color**:
+A bank's brand color, kept by the Rewards catalog for each bank that has cards in it (American Express blue, Bank of America red). A bank without one is gray.
+_Avoid_: Brand color, issuer color
+
+**Catalog color**:
+A Catalog card's color: the main color of its card art, as a person reviewed it, or else its bank's Bank color. Choosing a catalog card shows it, and a Card added from a Catalog card starts with the Palette color nearest to it, which the user can change. Linking a Card that already exists, or Change catalog card, never changes the Card's color. The card art itself is never shipped (ADR-0017).
+_Avoid_: Card art color, brand color
+
+**Palette color**:
+One of the named colors a wallet, category or Card can be (red, orange … blue, indigo … gray), stored by name so it follows the system's colors in light and dark mode. A Catalog color is any color; a Card added from a Catalog card takes the Palette color nearest to it.
+_Avoid_: Theme color, color option
+
 **Rule**:
 One rate a Catalog card earns and where: a rate, the catalog categories it covers, and any cap, requirement, dates or tier. Every Rule carries its **Quote**, the issuer's sentence that states it, word for word from the page.
 _Avoid_: Offer, benefit, reward

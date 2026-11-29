@@ -2,12 +2,19 @@
 """The publish step: write the rules a person accepted into rewards-catalog.json, the one file the app reads.
 
     python3 tools/rewards-catalog/pipeline/publish.py
+    python3 tools/rewards-catalog/pipeline/publish.py --major 2     # start Catalog version 2.01
 
 reads catalog-seed.json (the cards), cache/candidates/ (each card's rules), review-decisions.json (what
-a person accepted) and card-options.json (whether a card's bonuses add up), and writes
+a person accepted: each rule, and each card's color), card-options.json (whether a card's bonuses add up) and
+bank-colors.json (each bank's Bank color), and writes
 Grosh/Resources/rewards-catalog.json, the one file the app bundles and the only copy of the catalog.
+
+The catalog carries its Catalog version, `{"major", "minor"}`, which the app shows as 1.01, 1.02 ... 1.99, 1.100:
+each publish whose catalog changed raises the minor number by one, and one that changed nothing keeps it. The major
+number changes only when a person says so (`--major 2`), and the minor number then starts again at 1 (2.01).
 """
 
+import argparse
 import json
 import sys
 from datetime import date
@@ -15,6 +22,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).parent))
+import colors  # noqa: E402
 import extract  # noqa: E402
 import fetch  # noqa: E402
 import review  # noqa: E402
@@ -71,7 +79,8 @@ def lost_rules(old: dict, candidate: dict, entries: list, decisions: dict) -> li
 
 
 def catalog(cards: list[dict], candidates: dict[str, dict], decisions: dict, previous: dict | None, today: str,
-            options: dict | None = None, kept: list | None = None) -> dict:
+            options: dict | None = None, kept: list | None = None, color_decisions: dict | None = None,
+            bank_colors: dict | None = None, major: int | None = None) -> dict:
     """The catalog the app reads: every seed card a person accepted at least one rule on, with only those
     rules, and its options (review.CARD_OPTIONS, off unless `options` turns them on). `previous` is the catalog published last time, or None.
 
@@ -82,7 +91,13 @@ def catalog(cards: list[dict], candidates: dict[str, dict], decisions: dict, pre
     fetch or extraction "failed", or the model reworded a quote, which makes the rule a new one that waits for review.
     Each such card is added to `kept` as
     {"id", "status", "lost"} (the rules it would have lost, as published), so publish can say what it held back.
-    To drop a published rule on purpose, Reject it: a rejected rule is not lost."""
+    To drop a published rule on purpose, Reject it: a rejected rule is not lost.
+
+    Its `catalogVersion` is `previous`'s if nothing changed, its minor number plus one if something did, or `major`.01
+    when a person starts a new major number (catalog_version). The first catalog to carry one is 1.01.
+
+    Each card carries the `color` a person accepted for it (colors.accepted_color), on a kept entry too, and none
+    without one. `bankColors` holds the Bank color of each bank that has a card in it (ADR-0017)."""
     before = {card["id"]: card for card in (previous or {}).get("cards", [])}
     published = []
     for card in sorted(cards, key=lambda c: c["id"]):
@@ -103,23 +118,58 @@ def catalog(cards: list[dict], candidates: dict[str, dict], decisions: dict, pre
             **{name: bool((options or {}).get(card["id"], {}).get(name)) for name in review.CARD_OPTIONS},
             "rules": sorted((published_rule(r) for r, _ in entries), key=lambda r: json.dumps(r, sort_keys=True)),
         })
+    published = [with_color(entry, color_decisions or {}) for entry in published]
+    banks = {entry["issuer"] for entry in published}
+    shown_banks = {bank: color for bank, color in (bank_colors or {}).items() if bank in banks}
     # The date says when the catalog last changed, so a rerun that changes nothing else keeps it.
-    unchanged = previous and previous.get("formatVersion") == FORMAT_VERSION and previous.get("cards") == published
-    return {"formatVersion": FORMAT_VERSION, "publishedAt": previous["publishedAt"] if unchanged else today, "cards": published}
+    unchanged = bool(previous and previous.get("formatVersion") == FORMAT_VERSION and previous.get("cards") == published
+                     and previous.get("bankColors", {}) == shown_banks)
+    version = catalog_version((previous or {}).get("catalogVersion"), unchanged, major)
+    unchanged = unchanged and major is None
+    document = {"formatVersion": FORMAT_VERSION, "catalogVersion": version,
+                "publishedAt": previous["publishedAt"] if unchanged else today, "cards": published}
+    return {**document, "bankColors": shown_banks} if shown_banks else document
+
+
+def catalog_version(previous: dict | None, unchanged: bool, major: int | None = None) -> dict:
+    """The Catalog version to publish after `previous`: the same when nothing changed, the minor number plus one when
+    something did, and `major`.01 when a person starts a new major number, which must be above the one before.
+    A catalog with no version yet starts at 1.01, whether or not it changed."""
+    if major is not None:
+        if major < 1 or (previous and major <= previous["major"]):
+            raise ValueError(f"The major number must go up: the catalog is at {version_text(previous)}")
+        return {"major": major, "minor": 1}
+    if not previous:
+        return {"major": 1, "minor": 1}
+    return dict(previous) if unchanged else {"major": previous["major"], "minor": previous["minor"] + 1}
+
+
+def version_text(version: dict | None) -> str:
+    """A Catalog version as people read it: 1.01, 1.99, 1.100, 2.01."""
+    return f"{version['major']}.{version['minor']:02d}" if version else "none"
+
+
+def with_color(entry: dict, color_decisions: dict) -> dict:
+    """`entry` with the color a person accepted for its card, or without any."""
+    entry = {field: value for field, value in entry.items() if field != "color"}
+    color = colors.accepted_color(entry["id"], color_decisions)
+    return {**entry, "color": color} if color else entry
 
 
 # Where publish reads and writes: the seed, the candidates, the decisions, the card options and the catalog. ui.Paths has the same
 # fields, for the web page's own (test) folders.
-PATHS = SimpleNamespace(seed=SEED, candidates=extract.CANDIDATES, decisions=review.DECISIONS, options=review.OPTIONS, catalog=OUT)
+PATHS = SimpleNamespace(seed=SEED, candidates=extract.CANDIDATES, decisions=review.DECISIONS, options=review.OPTIONS, catalog=OUT,
+                        bank_colors=colors.BANK_COLORS)
 
 
-def publish(paths=PATHS, today: str = "", kept: list | None = None) -> dict:
+def publish(paths=PATHS, today: str = "", kept: list | None = None, major: int | None = None) -> dict:
     """Build the catalog from the files in `paths` and write it to `paths.catalog` (fetch.write_json: keys sorted,
     so equal catalogs are equal bytes). Returns what was written. The cards it held back (see `catalog`) are added to `kept`."""
     cards = fetch.read_json(paths.seed, {"cards": []})["cards"]
     found = {path.stem: fetch.read_json(path, None) for path in sorted(paths.candidates.glob("*.json"))}
     document = catalog(cards, found, review.load_decisions(paths.decisions), fetch.read_json(paths.catalog, None),
-                       today or date.today().isoformat(), review.load_options(paths.options), kept)
+                       today or date.today().isoformat(), review.load_options(paths.options), kept,
+                       colors.load_decisions(paths.decisions), colors.load_bank_colors(paths.bank_colors), major)
     fetch.write_json(paths.catalog, document)
     return document
 
@@ -132,12 +182,17 @@ def held_back(kept: list) -> str:
 
 
 def main() -> None:
-    if len(sys.argv) != 1:
-        sys.exit(__doc__)
+    parser = argparse.ArgumentParser(description="Write the accepted rules to rewards-catalog.json.")
+    parser.add_argument("--major", type=int, help="start a new major Catalog version (2 makes it 2.01)")
+    args = parser.parse_args()
     kept = []
-    document = publish(kept=kept)
+    try:
+        document = publish(kept=kept, major=args.major)
+    except ValueError as problem:
+        sys.exit(str(problem))
     rules = sum(len(card["rules"]) for card in document["cards"])
-    print(f"Wrote {len(document['cards'])} cards and {rules} accepted rules to {OUT}")
+    print(f"Wrote Catalog version {version_text(document['catalogVersion'])}: {len(document['cards'])} cards and "
+          f"{rules} accepted rules to {OUT}")
     print(held_back(kept), end="")
 
 
