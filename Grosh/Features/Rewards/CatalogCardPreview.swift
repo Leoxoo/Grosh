@@ -3,10 +3,11 @@ import SwiftUI
 /// A catalog card before the user picks it, opened from the catalog search: the card in its Catalog color (ADR-0017)
 /// with its name, bank, kind, annual fee and Business; then what it earns, as a Card linked to it shows it (each rate
 /// opening its details and the bank's own words), its rotating quarters, and the page it was checked on. Select, at the
-/// top right, picks it.
+/// top right, picks it; the Card editor opens it without Select, for the card already chosen.
 struct CatalogCardPreview: View {
     let choice: CatalogCardChoice
-    let select: () -> Void
+    /// Picks the card; `nil` where it is already the Card's, as in the Card editor, so there is no Select.
+    var select: (() -> Void)?
 
     @Environment(\.today) private var today
 
@@ -76,8 +77,10 @@ struct CatalogCardPreview: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(Strings.Common.select, action: select)
+            if let select {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(Strings.Common.select, action: select)
+                }
             }
         }
     }
