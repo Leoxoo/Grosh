@@ -72,7 +72,7 @@ nonisolated struct CardRewardsPage {
     let earned: [PurchaseEarning]
     let quarters: [QuarterRate]
     let choices: [ChoiceRate]
-    /// A rotating rate shown as "5% on rotating categories" while no quarter of it is current or coming. Never earned.
+    /// A rotating rate shown as "Rotating categories" while no quarter of it is current or coming. Never earned.
     let rotatingWithoutQuarter: CardRate?
     /// Rates paid a certain way or at certain merchants, which the app doesn't record. Never earned.
     let conditional: [CardRate]

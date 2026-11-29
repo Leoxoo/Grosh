@@ -107,8 +107,7 @@ struct WalletPicker: View {
     @ViewBuilder
     private var walletRowMark: some View {
         if let selection {
-            SymbolCircle(symbolName: selection.symbolName, color: selection.color, size: 28)
-                .accessibilityLabel(Text(title))
+            WalletFieldMark(wallet: selection, title: title)
         } else {
             FieldLabel(title: title, systemImage: systemImage)
         }

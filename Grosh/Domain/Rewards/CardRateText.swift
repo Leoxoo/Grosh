@@ -28,15 +28,28 @@ nonisolated enum CardRateText {
         return "\(from.date().formatted(month))–\(to.date().formatted(month))"
     }
 
-    /// A rate earned only paid a certain way or at certain merchants: "2% with Apple Pay", "5% Online shopping at
-    /// Amazon".
-    static func condition(of rate: CardRate) -> LocalizedStringResource {
-        let percent = self.percent(rate.effectiveRate)
-        let on = rate.reward == .everythingElse ? percent : "\(percent) \(rate.reward.name)"
-        if let paysWith = rate.rule?.paysWith {
-            return Strings.Rewards.paidWith(on, paysWith)
+    /// How a rate earned only paid a certain way or at certain merchants reads: what it is on ("Everything else",
+    /// "Online shopping"), then how it must be paid and where, as its Needs read (``need(_:)``): "with PayPal", "at
+    /// Amazon", or both, "with PayPal · at Amazon". Activation is left to the rate's own screen.
+    static func condition(of rate: CardRate) -> (title: String, detail: String) {
+        let how = rate.needs.filter { $0 != .activation }.map(need)
+        return (rate.reward.name, how.joined(separator: " · "))
+    }
+
+    /// How a rate on Your choice or the top category reads: what it is on, then why. "Gas" and "Your choice", "Gas" and
+    /// "Your top category"; before anything is chosen or spent, "A category you choose" or "Your top category" and what
+    /// it can be on, "Out of Gas, Dining or Travel".
+    static func choice(_ choice: ChoiceRate) -> (title: String, detail: String) {
+        let options = String(localized: Strings.Rewards.outOf(choice.options.map(\.name).formatted(.list(type: .or))))
+        let top = String(localized: choice.picks == 1 ? Strings.Rewards.yourTopCategory : Strings.Rewards.yourTopCategories(choice.picks))
+        if !choice.chosen.isEmpty {
+            return (choice.chosen.map(\.name).formatted(.list(type: .and)), String(localized: Strings.Rewards.chosenByYou))
         }
-        return Strings.Rewards.atMerchants(on, (rate.rule?.merchants ?? []).formatted(.list(type: .or)))
+        if choice.isTopSpend {
+            return choice.topSpend.isEmpty ? (top, options) : (choice.topSpend.map(\.name).formatted(.list(type: .and)), top)
+        }
+        let youChoose = choice.picks == 1 ? Strings.Rewards.categoryYouChoose : Strings.Rewards.categoriesYouChoose(choice.picks)
+        return (String(localized: youChoose), options)
     }
 
     /// What a rate Needs, as it reads beside the rate: "with Apple Pay", "at Amazon", "Needs activation".

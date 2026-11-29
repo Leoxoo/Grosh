@@ -107,13 +107,19 @@ struct ConditionalRateRows: View {
 
     var body: some View {
         if let rotating = page.rotatingWithoutQuarter {
-            ConditionalRow(text: Strings.Rewards.onRotatingCategories(CardRateText.percent(rotating.effectiveRate)))
+            let title = String(localized: Strings.Rewards.rotatingCategories)
+            NavigationLink {
+                CardRateDetailView(rate: rotating, rewards: rewards, currencyCode: currencyCode, title: title)
+            } label: {
+                RateRow(title: title, detail: nil, rate: rotating)
+            }
         }
         ForEach(Array(page.conditional.enumerated()), id: \.offset) { _, rate in
             NavigationLink {
                 CardRateDetailView(rate: rate, rewards: rewards, currencyCode: currencyCode)
             } label: {
-                ConditionalRow(text: CardRateText.condition(of: rate))
+                let text = CardRateText.condition(of: rate)
+                RateRow(title: text.title, detail: text.detail, rate: rate)
             }
         }
     }
@@ -143,37 +149,16 @@ enum CardRewardsAction: Identifiable {
     }
 }
 
-/// What a purchase in one Reward category earns: the Multiplier for a points or miles Card, the category, Edited when
-/// the user changed a rate in it, and the Effective rate on the right in a green Liquid Glass capsule. A cap or a
-/// single quarter is noted under the category. How several rates add up is on the row's own screen.
+/// What a purchase in one Reward category earns, as a ``RateRow``: the category, Edited when the user changed a rate in
+/// it, and a cap or a single quarter noted under it. How several rates add up is on the row's own screen.
 struct EarnedRateRow: View {
     let earning: PurchaseEarning
 
     var body: some View {
-        HStack(spacing: 8) {
-            if let multiplier = earning.multiplier {
-                Text(Strings.Rewards.multiplier(CardRateText.number(multiplier)))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(earning.reward.name)
-                    if earning.isEdited {
-                        Text(Strings.Rewards.edited)
-                            .capsuleBadge(.secondary, on: .secondary)
-                    }
-                }
-                if let detail = CardRateText.breakdown(of: earning) {
-                    Text(detail)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            EffectiveRateBadge(rate: CardRateText.percent(earning.effectiveRate))
-        }
-        .accessibilityElement(children: .combine)
+        RateRow(
+            title: earning.reward.name, detail: CardRateText.breakdown(of: earning), multiplier: earning.multiplier,
+            effectiveRate: earning.effectiveRate, isEdited: earning.isEdited
+        )
     }
 }
 
@@ -312,44 +297,67 @@ private struct QuarterCard: View {
     }
 }
 
-/// A rate on Your choice or on the top category: "3% · Your choice: Not set", "3% · Gas (Your choice)" or "5% on your
-/// top category (Dining so far)".
+/// A rate on Your choice or on the top category, as ``CardRateText/choice(_:)`` reads it, in a ``RateRow``.
 struct ChoiceRow: View {
     let choice: ChoiceRate
 
     var body: some View {
-        let rate = CardRateText.percent(choice.rate.effectiveRate)
-        HStack {
-            if !choice.chosen.isEmpty {
-                Text(Strings.Rewards.yourChoiceIs(rate, choice.chosen.map(\.name).formatted(.list(type: .and))))
-            } else if choice.isTopSpend {
-                let top = choice.topSpend.map(\.name).formatted(.list(type: .and))
-                switch (choice.picks, choice.topSpend.isEmpty) {
-                case (1, false): Text(Strings.Rewards.topCategory(rate, top))
-                case (1, true): Text(Strings.Rewards.topCategoryNone(rate))
-                case (_, false): Text(Strings.Rewards.topCategories(rate, choice.picks, top))
-                case (_, true): Text(Strings.Rewards.topCategoriesNone(rate, choice.picks))
-                }
-            } else {
-                Text(Strings.Rewards.yourChoiceNotSet(rate))
-            }
-            Spacer()
-        }
+        let text = CardRateText.choice(choice)
+        RateRow(title: text.title, detail: text.detail, rate: choice.rate)
     }
 }
 
-/// A rate shown and never earned: on rotating categories with no quarter dated yet, or paid a certain way or at certain
-/// merchants, which Grosh doesn't record.
-struct ConditionalRow: View {
-    let text: LocalizedStringResource
+/// One rate as every rate on a Card's page and in a catalog card's preview reads: the Multiplier for a points or miles
+/// Card, what it is on, Edited when the user changed it, why or a note under it, and the Effective rate on the right in
+/// the green Liquid Glass capsule. A Reward category's own rate (``EarnedRateRow``, ``CardRateRow``), and a rate that is
+/// more than one: on Your choice or the top category, on rotating categories with no quarter yet, or paid a certain way
+/// or at certain merchants.
+struct RateRow: View {
+    let title: String
+    var detail: String?
+    let multiplier: Double?
+    let effectiveRate: Double
+    var isEdited = false
 
     var body: some View {
-        Text(text)
-            .foregroundStyle(.secondary)
+        HStack(spacing: 8) {
+            if let multiplier {
+                Text(Strings.Rewards.multiplier(CardRateText.number(multiplier)))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(verbatim: title)
+                    if isEdited {
+                        Text(Strings.Rewards.edited)
+                            .capsuleBadge(.secondary, on: .secondary)
+                    }
+                }
+                if let detail {
+                    Text(verbatim: detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            EffectiveRateBadge(rate: CardRateText.percent(effectiveRate))
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
-/// A top-spend rate with no Your choice: "5% on your top category (Dining so far)", the category worked out from the
+extension RateRow {
+    /// `rate` read as `title`, with `detail` under it.
+    init(title: String, detail: String?, rate: CardRate) {
+        self.init(
+            title: title, detail: detail, multiplier: rate.multiplier, effectiveRate: rate.effectiveRate,
+            isEdited: rate.isEdited
+        )
+    }
+}
+
+/// A top-spend rate with no Your choice: "Dining", "Your top category", the category worked out from the
 /// Card's spending this period, which it reads with one query narrowed to the Card and the period (``CardTopSpend``).
 private struct TopSpendRow: View {
     let card: Card
@@ -449,27 +457,12 @@ private struct YourChoiceView: View {
     }
 }
 
-/// One rate: the Multiplier for a points or miles Card, the Reward category, and the Effective rate on the right in a
-/// green Liquid Glass capsule, as on the Card's page.
+/// One rate as a ``RateRow`` on its Reward category, as on the Card's page.
 struct CardRateRow: View {
     let rate: CardRate
 
     var body: some View {
-        HStack(spacing: 8) {
-            if let multiplier = rate.multiplier {
-                Text(Strings.Rewards.multiplier(CardRateText.number(multiplier)))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            Text(rate.reward.name)
-            if rate.isEdited {
-                Text(Strings.Rewards.edited)
-                    .capsuleBadge(.secondary, on: .secondary)
-            }
-            Spacer()
-            EffectiveRateBadge(rate: CardRateText.percent(rate.effectiveRate))
-        }
-        .accessibilityElement(children: .combine)
+        RateRow(title: rate.reward.name, detail: nil, rate: rate)
     }
 }
 
@@ -481,6 +474,9 @@ struct CardRateDetailView: View {
     let rewards: CardRewards
     /// The currency of a cap the user entered: the Card's paying wallet's.
     let currencyCode: String
+    /// What the screen is called when the rate's Reward category doesn't say what it is on: rotating categories, or a
+    /// rate on Your choice or the top category before anything is chosen or spent.
+    var title: String?
 
     var body: some View {
         List {
@@ -499,7 +495,7 @@ struct CardRateDetailView: View {
                 BankWordsSection(rule: rule)
             }
         }
-        .navigationTitle(rate.reward.name)
+        .navigationTitle(title ?? rate.reward.name)
     }
 }
 

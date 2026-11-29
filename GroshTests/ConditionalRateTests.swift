@@ -238,6 +238,49 @@ struct ConditionalRateTests {
         #expect(earning(card, catalog, "airlines", spending: spending)?.effectiveRate == 1)
     }
 
+    // MARK: How they read
+
+    @Test func aChoiceRateReadsAsWhatItIsOnThenWhy() throws {
+        let (card, catalog) = try linked(Self.customized)
+        let choice = try #require(CardRewards(of: card, in: catalog).page(on: TestStore.today).choices.first)
+        let unset = CardRateText.choice(choice)
+        #expect(unset.title == "A category you choose")
+        #expect(unset.detail.hasPrefix("Out of "))
+        #expect(["Gas", "Online shopping", "Dining", "Travel"].allSatisfy(unset.detail.contains))
+        try card.setYourChoice(["gas"], for: choice.key, in: catalog)
+        let chosen = try #require(CardRewards(of: card, in: catalog).page(on: TestStore.today).choices.first)
+        #expect(CardRateText.choice(chosen) == ("Gas", "Your choice"))
+    }
+
+    @Test func aTopSpendRateReadsAsItsTopCategoryOnceSpentOn() throws {
+        let (card, catalog) = try linked(Self.topSpend)
+        let rewards = CardRewards(of: card, in: catalog)
+        let spent = try #require(rewards.page(on: TestStore.today, spending: ["dining": 50_00]).choices.first)
+        #expect(CardRateText.choice(spent) == ("Dining", "Your top category"))
+        let none = try #require(rewards.page(on: TestStore.today).choices.first)
+        #expect(CardRateText.choice(none).title == "Your top category")
+        #expect(CardRateText.choice(none).detail.hasPrefix("Out of "))
+    }
+
+    @Test func aPaidWithOrMerchantRateReadsAsItsCategoryThenHow() throws {
+        let catalog = try Fixture.catalog(cards: [Fixture.savory])
+        let rewards = CardRewards(previewing: try #require(catalog.cards.first))
+        let texts = rewards.page(on: TestStore.today).conditional.map(CardRateText.condition(of:))
+        #expect(texts.map(\.title) == ["Everything else", "Online shopping"])
+        #expect(texts.map(\.detail) == ["with Apple Pay", "at Amazon"])
+    }
+
+    @Test func aRatePaidOneWayAtOneMerchantReadsAsBoth() throws {
+        let card = Fixture.card("test-both", "Both Ways", issuer: "Test Bank", kind: "cashback", rules: [
+            Fixture.rule(["everything-else"], 1),
+            Fixture.rule(["online-shopping"], 4, requires: ["activation"], paysWith: "PayPal", merchants: ["Amazon"]),
+        ])
+        let catalog = try Fixture.catalog(cards: [card])
+        let rewards = CardRewards(previewing: try #require(catalog.cards.first))
+        let text = try #require(rewards.page(on: TestStore.today).conditional.first.map(CardRateText.condition(of:)))
+        #expect(text == ("Online shopping", "with PayPal · at Amazon"))
+    }
+
     // MARK: Shown, never earned
 
     @Test func paidWithAndMerchantRatesAreShownAndNeverEarned() throws {

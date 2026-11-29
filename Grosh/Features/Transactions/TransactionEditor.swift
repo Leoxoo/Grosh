@@ -111,24 +111,27 @@ private struct TransactionForm: View {
 
     private func mainSection(_ fields: KeypadSheetFields) -> some View {
         Section {
-            WalletPicker(title: Strings.Common.wallet, selection: $draft.wallet, systemImage: "wallet.pass")
+            WalletPicker(title: Strings.Common.wallet, selection: $draft.wallet, systemImage: TransactionFieldSymbol.wallet)
                 .disabled(draft.isLockedByPayments)
             fields.amountRow(
                 Strings.Common.amount, currencyCode: draft.currencyCode, tint: draft.direction.tint,
-                systemImage: "banknote"
+                systemImage: TransactionFieldSymbol.amount
             )
-            CategoryPicker(title: Strings.Common.category, type: draft.type, selection: $draft.category, systemImage: "tag")
+            CategoryPicker(
+                title: Strings.Common.category, type: draft.type, selection: $draft.category,
+                systemImage: TransactionFieldSymbol.category
+            )
                 .disabled(draft.isLockedByPayments)
                 .accessibilityIdentifier("TransactionEditor.category")
             if draft.offersCard {
                 CardPicker(
                     title: Strings.Common.card, wallet: draft.wallet, category: draft.category, day: draft.day,
-                    selection: $draft.card, systemImage: "creditcard"
+                    selection: $draft.card, systemImage: TransactionFieldSymbol.card
                 )
                     .accessibilityIdentifier("TransactionEditor.card")
             }
-            fields.noteField($draft.note, systemImage: "note.text", identifier: "TransactionEditor.note")
-            DayStepper(title: Strings.Common.date, day: $draft.day, systemImage: "calendar", showsWeekday: true)
+            fields.noteField($draft.note, systemImage: TransactionFieldSymbol.note, identifier: "TransactionEditor.note")
+            DayStepper(title: Strings.Common.date, day: $draft.day, systemImage: TransactionFieldSymbol.date, showsWeekday: true)
         } footer: {
             if let problem = draft.shownProblem {
                 Text(problem.localizedDescription)
@@ -177,7 +180,7 @@ private struct TransactionForm: View {
             LabeledContent {
                 Text(draft.eventName.isEmpty ? String(localized: Strings.Common.none) : draft.eventName)
             } label: {
-                Label(Strings.Common.event, systemImage: "calendar")
+                Label(Strings.Common.event, systemImage: TransactionFieldSymbol.event)
             }
             .foregroundStyle(.tertiary)
         } footer: {

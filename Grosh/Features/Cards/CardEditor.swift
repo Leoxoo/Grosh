@@ -207,12 +207,16 @@ private struct CardForm: View {
         }
     }
 
-    /// The catalog card this Card is, with Change catalog card and Unlink, and the Point value of a points or miles
-    /// card; or, for a Card not linked yet, Choose Catalog Card.
+    /// The catalog card this Card is, opening its preview, with Change catalog card and Unlink, and the Point value of a
+    /// points or miles card; or, for a Card not linked yet, Choose Catalog Card.
     private var rewardsSection: some View {
         Section {
             if let entry = draft.catalogCard {
-                CatalogCardLabel(card: entry, isNoLongerInCatalog: catalog.card(entry.id) == nil)
+                NavigationLink {
+                    CatalogCardPreview(choice: CatalogCardChoice(card: entry, color: catalog.catalogColor(of: entry)))
+                } label: {
+                    CatalogCardLabel(card: entry, isNoLongerInCatalog: catalog.card(entry.id) == nil)
+                }
                 Button(Strings.Rewards.changeCatalogCard) { isChoosingCatalogCard = true }
                 Button(Strings.Rewards.unlink, role: .destructive) { draft.catalogCard = nil }
                 if draft.offersPointValue {
