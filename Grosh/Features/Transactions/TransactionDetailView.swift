@@ -62,16 +62,24 @@ struct TransactionDetailView: View {
         return List {
             Section {
                 TransactionDetailHeader(transaction: transaction)
-                Label(transaction.day.date().formatted(date: .complete, time: .omitted), systemImage: "calendar")
+                FormFieldRow(title: Strings.Common.date, systemImage: "calendar") {
+                    Text(transaction.day.date().formatted(date: .complete, time: .omitted))
+                }
                 if let wallet = transaction.wallet {
-                    WalletLabel(title: Strings.Common.wallet, wallet: wallet)
+                    FormFieldRow(
+                        compact: true,
+                        leading: SymbolCircle(symbolName: wallet.symbolName, color: wallet.color, size: 28)
+                            .accessibilityLabel(Text(Strings.Common.wallet))
+                    ) {
+                        Text(wallet.name)
+                    }
                 }
                 if let card = transaction.card {
-                    LabeledContent(Strings.Common.card) {
-                        HStack(spacing: 6) {
-                            CardMark(card: card, height: 18)
-                            Text(card.displayName)
-                        }
+                    FormFieldRow(
+                        compact: true,
+                        leading: CardMark(card: card, height: 18).accessibilityLabel(Text(Strings.Common.card))
+                    ) {
+                        Text(card.displayName)
                     }
                 }
             }
@@ -145,17 +153,24 @@ struct TransactionDetailView: View {
         }
     }
 
-    /// Note, With and Event, when any of them is set. Wallet and Card sit with the transaction above.
+    /// Note, With and Event, when any of them is set, each after its icon as on the Add Transaction form. Wallet and Card
+    /// sit with the transaction above.
     @ViewBuilder
     private var detailNotes: some View {
         if !transaction.note.isEmpty {
-            LabeledContent(Strings.Common.note, value: transaction.note)
+            FormFieldRow(title: Strings.Common.note, systemImage: "note.text") {
+                Text(transaction.note)
+            }
         }
         if !transaction.withName.isEmpty {
-            LabeledContent(Strings.Common.with, value: transaction.withName)
+            FormFieldRow(title: Strings.Common.with, systemImage: "person.2") {
+                Text(transaction.withName)
+            }
         }
         if !transaction.eventName.isEmpty {
-            LabeledContent(Strings.Common.event, value: transaction.eventName)
+            FormFieldRow(title: Strings.Common.event, systemImage: "star") {
+                Text(transaction.eventName)
+            }
         }
     }
 }
