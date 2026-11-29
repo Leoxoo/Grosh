@@ -29,6 +29,9 @@ hand in manual-rules.json, in the same shape, and go through the same checks. A 
 rule whose quote is on the cached page is marked verified "page"; otherwise "manual".
 
 Re-running skips a model-read card whose page, model and prompt are unchanged.
+
+Afterwards it reads the colors of the cards it chose that have no accepted color (colors.py), as the review page's
+Extract does.
 """
 
 import argparse
@@ -1970,7 +1973,27 @@ def main() -> int:
         cache=fetch.CACHE, candidates=CANDIDATES, emit=show, ensure_server=ensure_server,
     )
     print("\n" + ", ".join(f"{count} {status}" for status, count in sorted(counts.items())))
+    read_colors_after(chosen, client)
     return 1 if counts.get("failed", 0) / len(chosen) > fetch.FAILURE_LIMIT else 0
+
+
+def read_colors_after(chosen: list[dict], client: "ChatServer") -> None:
+    """Read the colors of the extracted cards that have images noted and no accepted color (colors.py), as the review
+    page's Extract does, so a new card gets its color without a run of its own. A color is never a reason to ask about a
+    card's rules again, and a color that can't be read only warns: the extraction did what it was for."""
+    import colors  # here, not at the top: colors imports this module
+
+    undecided = colors.choose(chosen, fetch.CACHE, colors.load_decisions(), [], "", False)
+    if not undecided:
+        return
+    print(f"\nReading the colors of {len(undecided)} card(s) without an accepted color", flush=True)
+    try:
+        counts = colors.run(undecided, client, fetch.CACHE, colors.PROPOSALS, fetch.http_get, fetch.Throttle(fetch.DELAY_SECONDS),
+                            emit=lambda card, proposal: print(f"  {proposal['status']:<10} {card['id']}  {proposal.get('color') or proposal.get('error') or ''}", flush=True))
+    except ServerProblem as problem:
+        print(f"Colors not read: {problem}", flush=True)
+        return
+    print(", ".join(f"{count} {status}" for status, count in sorted(counts.items())), flush=True)
 
 
 if __name__ == "__main__":

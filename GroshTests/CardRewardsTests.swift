@@ -23,7 +23,7 @@ struct CardRewardsTests {
 
     /// A new Card linked to the catalog entry `id`, as Add Card makes it after the user picks that entry.
     private func linkedCard(_ id: String) throws -> Card {
-        var draft = CardDraft.new(from: try entry(id))
+        var draft = CardDraft.new(from: try entry(id), in: catalog)
         draft.payingWallet = store.checking
         return try Card.create(draft, in: store.context)
     }
@@ -45,7 +45,7 @@ struct CardRewardsTests {
             RewardsCatalogFixture.rule(["everything-else"], 1, unit: "per-dollar"),
         ])
         let catalog = try RewardsCatalogFixture.catalog(cards: [capped])
-        var draft = CardDraft.new(from: try #require(catalog.cards.first))
+        var draft = CardDraft.new(from: try #require(catalog.cards.first), in: catalog)
         draft.payingWallet = store.checking
         let card = try Card.create(draft, in: store.context)
         let shown = rates(card, in: catalog)
@@ -91,7 +91,7 @@ struct CardRewardsTests {
         var voyager = RewardsCatalogFixture.voyager
         voyager["rules"] = [RewardsCatalogFixture.rule(["groceries"], 2), RewardsCatalogFixture.rule(["dining"], 3, unit: "per-dollar")]
         let catalog = try RewardsCatalogFixture.catalog(cards: [voyager])
-        var draft = CardDraft.new(from: try #require(catalog.card("test-voyager-points")))
+        var draft = CardDraft.new(from: try #require(catalog.card("test-voyager-points")), in: catalog)
         draft.payingWallet = store.checking
         draft.pointValueCents = 0.5
         let shown = rates(try Card.create(draft, in: store.context), in: catalog)

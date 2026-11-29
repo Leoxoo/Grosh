@@ -15,7 +15,7 @@ struct AddCardSheet: View {
         } else {
             NavigationStack {
                 CatalogCardSearch(offersCustomCard: true) { entry in
-                    picked = entry.map { CardDraft.new(from: $0, catalogColor: catalog.catalogColor(of: $0)) } ?? .new
+                    picked = entry.map { CardDraft.new(from: $0, in: catalog) } ?? .new
                 }
                 .navigationTitle(Strings.Cards.addCard)
                 #if os(iOS)

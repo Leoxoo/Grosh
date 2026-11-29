@@ -223,7 +223,7 @@ class PublishTests(unittest.TestCase):
         (candidates / "bank-savor.json").write_text(json.dumps(cand))
         decisions.write_text(json.dumps(decided(cand, (0, "accept", "2026-11-01"))))
         paths = SimpleNamespace(seed=seed, candidates=candidates, decisions=decisions, options=root / "options.json", catalog=out,
-                                color_decisions=root / "color-decisions.json", bank_colors=root / "bank-colors.json")
+                                bank_colors=root / "bank-colors.json")
         written = publish.publish(paths, today="2026-11-01")
         text = out.read_text(encoding="utf-8")
         self.assertEqual((json.loads(text), [r["evidence"]["quote"] for r in written["cards"][0]["rules"]]),

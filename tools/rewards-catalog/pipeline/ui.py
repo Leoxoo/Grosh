@@ -66,12 +66,11 @@ class Paths:
     state: Path = fetch.STATE
     cache: Path = fetch.CACHE
     manual: Path = extract.MANUAL_RULES
-    decisions: Path = review.DECISIONS  # committed: a person's accept or reject on each rule
+    decisions: Path = review.DECISIONS  # committed: a person's accept or reject on each rule, and on each card's color
     options: Path = review.OPTIONS  # committed: what a person turned on for a whole card (bonuses add up)
     url_overrides: Path = fetch.INPUTS / "url-overrides.json"  # committed: {card id: the page to read for it}, applied by build_seed.py
     extra_categories: Path = extract.EXTRA_CATEGORIES  # committed: the catalog categories a person added on this page
     catalog: Path = publish.OUT  # committed, in Grosh/Resources: the accepted rules, as the app reads and bundles them
-    color_decisions: Path = colors.DECISIONS  # committed: a person's accept, reject or fix of each card's color
     bank_colors: Path = colors.BANK_COLORS  # committed, written by hand: each bank's Bank color
 
     @property
@@ -376,7 +375,7 @@ class App:
         cards, state, settings = self.cards(), fetch.read_json(self.paths.state, {}), self.settings()
         manual = fetch.read_json(self.paths.manual, {})
         decisions = review.load_decisions(self.paths.decisions)
-        color_decisions, bank_colors = colors.load_decisions(self.paths.color_decisions), self._bank_colors()
+        color_decisions, bank_colors = colors.load_decisions(self.paths.decisions), self._bank_colors()
         rows = []
         for card in cards:
             entry = state.get(card["id"], {})
@@ -447,7 +446,7 @@ class App:
     def _color_detail(self, card: dict) -> dict:
         """A card's color for its view: where it stands (_color_row), the decision, the proposal, and the images the model
         was shown, each as data the page can show (they are in cache/, which the page can't read)."""
-        proposal, decisions = self.color_proposal(card["id"]), colors.load_decisions(self.paths.color_decisions)
+        proposal, decisions = self.color_proposal(card["id"]), colors.load_decisions(self.paths.decisions)
         folder = self.paths.cache / card["id"] / "images"
         types = {extension: kind for kind, extension in colors.IMAGE_TYPES.items()}
         images = []
@@ -465,7 +464,7 @@ class App:
         color = body.get("color") or None
         try:
             colors.decide(card["id"], self.color_proposal(card["id"]), str(body.get("decision")), color,
-                          self.paths.color_decisions, date.today().isoformat())
+                          self.paths.decisions, date.today().isoformat())
         except ValueError as problem:
             raise Problem(str(problem)) from problem
         return self._color_detail(card)
@@ -701,10 +700,10 @@ class App:
             chosen = fetch.select(cards, [], "", None, state, cache=self.paths.cache, images=True)
             return chosen, "cards fetched before their card images were noted"
         if kind == "colors" and which != "ids":
-            chosen = colors.choose(cards, self.paths.cache, colors.load_decisions(self.paths.color_decisions), [], "", which == "all")
+            chosen = colors.choose(cards, self.paths.cache, colors.load_decisions(self.paths.decisions), [], "", which == "all")
             if not chosen:
                 raise Problem("No card to read: fetch pages first (Note card images, for cards fetched before).")
-            return chosen, {"all": "every card with noted images", "missing": "cards whose color isn't decided"}[which]
+            return chosen, {"all": "every card with noted images", "missing": "cards without an accepted color"}[which]
         if which == "ids":
             chosen = [card for card in cards if card["id"] in set(ids)]
             if kind == "colors":
@@ -780,7 +779,7 @@ class App:
         self._guarded(job, lambda: self._fetch_pages(job, chosen))
 
     def _run_extract(self, job: Job, chosen: list[dict], force: bool) -> None:
-        """Extract the chosen cards, then read the colors of those whose color nobody has decided: the normal run
+        """Extract the chosen cards, then read the colors of those without an accepted color: the normal run
         brings a new card's color in too. A color is never a reason to ask about a card's rules again."""
         def work() -> None:
             self._extract_rules(job, chosen, force)
@@ -794,13 +793,13 @@ class App:
         self._guarded(job, lambda: self._read_colors(job, chosen, force))
 
     def _colors_after(self, job: Job, chosen: list[dict]) -> None:
-        """Read the colors of the chosen cards that have images noted and no decided color, as a stage of its own. With
+        """Read the colors of the chosen cards that have images noted and no accepted color, as a stage of its own. With
         the model server down this only warns: the run it follows did what it was for, and colors can be read later."""
-        undecided = colors.choose(chosen, self.paths.cache, colors.load_decisions(self.paths.color_decisions), [], "", False)
+        undecided = colors.choose(chosen, self.paths.cache, colors.load_decisions(self.paths.decisions), [], "", False)
         if not undecided or job.stop.is_set():
             return
         job.next_stage(len(undecided))
-        job.log(f"Reading the colors of {len(undecided)} card(s) whose color isn't decided")
+        job.log(f"Reading the colors of {len(undecided)} card(s) without an accepted color")
         try:
             self._read_colors(job, undecided, force=False)
         except extract.ServerProblem as problem:

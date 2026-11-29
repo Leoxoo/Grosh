@@ -21,7 +21,7 @@ struct EnteredRateTests {
     }
 
     private func linkedCard(_ id: String) throws -> Card {
-        var draft = CardDraft.new(from: try #require(catalog.card(id)))
+        var draft = CardDraft.new(from: try #require(catalog.card(id)), in: catalog)
         draft.payingWallet = store.checking
         return try Card.create(draft, in: store.context)
     }

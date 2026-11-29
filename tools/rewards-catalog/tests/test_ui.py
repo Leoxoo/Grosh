@@ -59,8 +59,7 @@ class AppCase(unittest.TestCase):
         self.paths = ui.Paths(seed=root / "seed.json", state=root / "state.json", cache=root / "cache", manual=root / "manual.json",
                               decisions=root / "review-decisions.json", options=root / "card-options.json",
                               catalog=root / "rewards-catalog.json", url_overrides=root / "url-overrides.json",
-                              extra_categories=root / "extra-categories.json", color_decisions=root / "color-decisions.json",
-                              bank_colors=root / "bank-colors.json")
+                              extra_categories=root / "extra-categories.json", bank_colors=root / "bank-colors.json")
         self.cards = [card("bank-a", "Savor Rewards"), card("bank-b", "Other Card"), card("zed-c", "Zed Card", "Zed")]
         self.paths.seed.write_text(json.dumps({"cards": self.cards}))
         self.state: dict = {}
@@ -1060,7 +1059,7 @@ class ColorReviewTests(AppCase):
         self.read()
         status, after = self.app.handle("POST", "/api/color", {}, {"cardId": "bank-a", "decision": "accept", "color": "#b0b0b0"})
         self.assertEqual((status, after["accepted"], after["waiting"], after["shown"]), (200, "#B0B0B0", False, "#B0B0B0"))
-        with self.assertRaises(ui.Problem):  # its color is decided, so the default run has nothing to read
+        with self.assertRaises(ui.Problem):  # its color is accepted, so the default run has nothing to read
             self.app.choose_cards({"kind": "colors", "which": "missing"})
         status, problem = self.app.handle("POST", "/api/color", {}, {"cardId": "bank-a", "decision": "accept", "color": "grey"})
         self.assertEqual(status, 400)

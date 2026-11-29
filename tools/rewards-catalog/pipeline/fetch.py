@@ -711,8 +711,9 @@ def _record(card: dict, url: str, page: PageResult, state: dict, cache: Path, to
             status = "changed"
         folder.mkdir(parents=True, exist_ok=True)
         latest.write_text(page.text, encoding="utf-8")
-        if page.html:
-            write_json(folder / IMAGES_FILE, {"url": url, "images": card_images(page.html, page.final_url or url, card.get("name", ""))})
+        # Noted on every full read, a JSON reply's too (with none), so --images doesn't read the page again.
+        images = card_images(page.html, page.final_url or url, card.get("name", "")) if page.html else []
+        write_json(folder / IMAGES_FILE, {"url": url, "images": images})
         write_json(folder / "http.json", {"url": url, "etag": page.etag, "last_modified": page.last_modified})
         state[card_id] = {
             "url": url,

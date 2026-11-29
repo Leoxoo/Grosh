@@ -19,7 +19,7 @@ struct BestCardTests {
 
     /// A Card linked to the catalog entry `id`, as Add Card makes it.
     private func linked(_ name: String, to id: String, pointValue: Double = 1) throws -> Card {
-        var draft = CardDraft.new(from: try #require(catalog.card(id)))
+        var draft = CardDraft.new(from: try #require(catalog.card(id)), in: catalog)
         draft.name = name
         draft.payingWallet = store.checking
         draft.pointValueCents = pointValue

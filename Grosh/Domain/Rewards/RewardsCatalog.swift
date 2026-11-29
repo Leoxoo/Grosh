@@ -21,9 +21,30 @@ nonisolated struct RewardsCatalog: Codable, Sendable {
     /// Which catalog this is, shown as 1.01, 1.02 … (``CatalogVersion``); `nil` in a catalog published before it had
     /// one.
     var catalogVersion: CatalogVersion?
-    /// Each bank's Bank color as `#RRGGBB`, by the bank's name as its cards give their issuer (ADR-0017).
-    var bankColors: [String: String]?
-    var cards: [CatalogCard]
+    /// Each bank's Bank color, written `#RRGGBB` in the file, by the bank's name as its cards give their issuer
+    /// (ADR-0017).
+    var bankColors: [String: RGBColor]?
+    let cards: [CatalogCard]
+    /// The filters choosing a catalog card offers for these cards, worked out once as the catalog is read rather than
+    /// on each draw of the picker.
+    private(set) var filterChoices: CatalogFilterChoices
+
+    private enum CodingKeys: String, CodingKey {
+        case formatVersion, publishedAt, catalogVersion, bankColors, cards
+    }
+
+    /// Reads the file's fields, each Bank color leniently: one that isn't written `#RRGGBB` is left out, so that bank
+    /// shows gray instead of the whole catalog failing to read (``readColor(_:)``).
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        formatVersion = try container.decode(Int.self, forKey: .formatVersion)
+        publishedAt = try container.decodeIfPresent(String.self, forKey: .publishedAt)
+        catalogVersion = try container.decodeIfPresent(CatalogVersion.self, forKey: .catalogVersion)
+        bankColors = try container.decodeIfPresent([String: String].self, forKey: .bankColors)?
+            .compactMapValues(Self.readColor)
+        cards = try container.decode([CatalogCard].self, forKey: .cards)
+        filterChoices = CatalogFilterChoices(cards)
+    }
 
     static let empty = RewardsCatalog(formatVersion: formatVersion, publishedAt: nil, cards: [])
 
@@ -33,6 +54,7 @@ nonisolated struct RewardsCatalog: Codable, Sendable {
         self.catalogVersion = nil
         self.bankColors = nil
         self.cards = cards
+        filterChoices = CatalogFilterChoices(cards)
     }
 
     /// Reads a catalog file. Throws ``RewardsCatalogError/unknownFormat(_:)`` for a format this app can't read.
@@ -119,9 +141,9 @@ nonisolated struct CatalogCard: Codable, Hashable, Identifiable, Sendable {
     /// Whether its Bonuses add up: each on top of the Base rate.
     var bonusesStack: Bool
     var rules: [CatalogRule]
-    /// The main color of its card art as `#RRGGBB`, once a person accepted it, or `nil` (ADR-0017). Its Catalog color
-    /// is ``RewardsCatalog/catalogColor(of:)``, which falls back to its Bank color.
-    var color: String?
+    /// The main color of its card art, written `#RRGGBB` in the file, once a person accepted it, or `nil` (ADR-0017).
+    /// Its Catalog color is ``RewardsCatalog/catalogColor(of:)``, which falls back to its Bank color.
+    var color: RGBColor?
 }
 
 /// One rate a catalog card earns and where, with the issuer's sentence that states it.

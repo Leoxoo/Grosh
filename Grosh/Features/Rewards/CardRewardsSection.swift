@@ -7,8 +7,9 @@ import SwiftUI
 /// rotating quarter, its dates and days left first, and the next one. A points or miles Card shows each rate's
 /// Multiplier beside the category. The Effective rate sits in a green Liquid Glass capsule, and an Edited rate says
 /// so. A row opens its details.
-/// A Card that isn't linked offers Choose Catalog Card, which links it to the catalog; the pencil opens the rate editor. Use
-/// inside a `List`, with the screen presenting ``CardRewardsAction/sheet(for:errorMessage:)`` for what `action` opens.
+/// A Card that isn't linked offers Choose Catalog Card, which links it to the catalog; the pencil opens the rate
+/// editor. Use inside a `List`, with the screen presenting ``CardRewardsAction/sheet(for:errorMessage:)`` for what
+/// `action` opens.
 struct CardRewardsSection: View {
     let card: Card
     let today: CalendarDay
@@ -41,13 +42,7 @@ struct CardRewardsSection: View {
                 if let entry = rewards.entry, page.earned.isEmpty || rewards.isNoLongerInCatalog {
                     CatalogCardLabel(card: entry, isNoLongerInCatalog: rewards.isNoLongerInCatalog)
                 }
-                ForEach(page.earned) { earning in
-                    NavigationLink {
-                        EarnedRateDetailView(earning: earning, rewards: rewards, currencyCode: currencyCode)
-                    } label: {
-                        EarnedRateRow(earning: earning)
-                    }
-                }
+                EarnedRateRows(page: page, rewards: rewards, currencyCode: currencyCode)
                 ForEach(page.choices) { choice in
                     if choice.isTopSpend && choice.chosen.isEmpty {
                         // Only a top-spend rate with no Your choice reads the Card's spending this period.
@@ -60,16 +55,7 @@ struct CardRewardsSection: View {
                         }
                     }
                 }
-                if let rotating = page.rotatingWithoutQuarter {
-                    ConditionalRow(text: Strings.Rewards.onRotatingCategories(CardRateText.percent(rotating.effectiveRate)))
-                }
-                ForEach(Array(page.conditional.enumerated()), id: \.offset) { _, rate in
-                    NavigationLink {
-                        CardRateDetailView(rate: rate, rewards: rewards, currencyCode: currencyCode)
-                    } label: {
-                        ConditionalRow(text: CardRateText.condition(of: rate))
-                    }
-                }
+                ConditionalRateRows(page: page, rewards: rewards, currencyCode: currencyCode)
             } header: {
                 HStack {
                     Text(Strings.Rewards.rewards)
@@ -89,6 +75,45 @@ struct CardRewardsSection: View {
 
             if !page.quarters.isEmpty {
                 QuartersSection(quarters: page.quarters, today: today)
+            }
+        }
+    }
+}
+
+/// What a card earns in each Reward category, a row each opening its details: on a Card's page and in a catalog card's
+/// preview alike.
+struct EarnedRateRows: View {
+    let page: CardRewardsPage
+    let rewards: CardRewards
+    let currencyCode: String
+
+    var body: some View {
+        ForEach(page.earned) { earning in
+            NavigationLink {
+                EarnedRateDetailView(earning: earning, rewards: rewards, currencyCode: currencyCode)
+            } label: {
+                EarnedRateRow(earning: earning)
+            }
+        }
+    }
+}
+
+/// What a card earns only on rotating categories with no quarter yet, or when paid a certain way or at certain
+/// merchants, each opening its details: on a Card's page and in a catalog card's preview alike.
+struct ConditionalRateRows: View {
+    let page: CardRewardsPage
+    let rewards: CardRewards
+    let currencyCode: String
+
+    var body: some View {
+        if let rotating = page.rotatingWithoutQuarter {
+            ConditionalRow(text: Strings.Rewards.onRotatingCategories(CardRateText.percent(rotating.effectiveRate)))
+        }
+        ForEach(Array(page.conditional.enumerated()), id: \.offset) { _, rate in
+            NavigationLink {
+                CardRateDetailView(rate: rate, rewards: rewards, currencyCode: currencyCode)
+            } label: {
+                ConditionalRow(text: CardRateText.condition(of: rate))
             }
         }
     }

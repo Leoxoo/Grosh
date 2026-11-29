@@ -3,10 +3,13 @@
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import colors
+import extract
 import fetch
+import review
 from fetch import Response, Throttle
 
 PNG = b"\x89PNG\r\n\x1a\n fake card art"
@@ -67,6 +70,7 @@ class ReplyTests(unittest.TestCase):
 
     def test_no_image_is_no_card(self):
         self.assertEqual(colors.read_reply('{"image": null, "color": null}', 3), (None, None))
+        self.assertEqual(colors.read_reply('{"image": null, "color": "#C9A45C"}', 3), (None, None))  # its color is ignored
 
     def test_a_reply_that_breaks_a_check_is_refused(self):
         for reply in ('{"image": 4, "color": "#C9A45C"}', '{"image": 0, "color": "#C9A45C"}',
@@ -114,6 +118,23 @@ class ProposeTests(unittest.TestCase):
         self.web.routes["https://x.test/art.png"] = image(b"\x89PNG new art")
         self.assertEqual(self.propose(FakeModel('{"image": 2, "color": "#B0B0B0"}', model="vision-2"))["color"], "#B0B0B0")
 
+    def test_only_the_chosen_image_changing_asks_again(self):
+        self.propose(FakeModel('{"image": 2, "color": "#C9A45C"}'))
+        self.web.routes["https://x.test/og.jpg"] = image(b"another beach", "image/jpeg")
+        again = FakeModel()
+        self.assertEqual(self.propose(again)["status"], "unchanged")
+        self.assertEqual(again.asked, [])
+        self.note("https://x.test/art.png", "https://x.test/og.jpg")  # the chosen image is first now
+        moved = self.propose(FakeModel())
+        self.assertEqual((moved["status"], moved["imageFile"], moved["color"]), ("unchanged", "1.png", "#C9A45C"))
+        self.assertEqual(json.loads((self.proposals / "amex-gold.json").read_text())["imageFile"], "1.png")
+
+    def test_with_no_card_chosen_any_image_changing_asks_again(self):
+        self.propose(FakeModel('{"image": null, "color": null}'))
+        self.assertEqual(self.propose(FakeModel())["status"], "unchanged")
+        self.web.routes["https://x.test/og.jpg"] = image(b"the card at last", "image/jpeg")
+        self.assertEqual(self.propose(FakeModel('{"image": 1, "color": "#B0B0B0"}'))["status"], "ok")
+
     def test_no_card_among_the_images_no_images_and_a_bad_reply(self):
         self.assertEqual(self.propose(FakeModel('{"image": null, "color": null}'))["status"], "no-card")
         failed = self.propose(FakeModel('{"image": 9, "color": "#C9A45C"}'), force=True)
@@ -130,7 +151,7 @@ class DecisionTests(unittest.TestCase):
     def setUp(self) -> None:
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
-        self.path = Path(self.dir.name) / "color-decisions.json"
+        self.path = Path(self.dir.name) / "review-decisions.json"
 
     def test_accepting_takes_the_proposals_color_or_the_one_typed(self):
         decisions = colors.decide("amex-gold", self.PROPOSAL, "accept", path=self.path, today="2026-11-28")
@@ -153,16 +174,36 @@ class DecisionTests(unittest.TestCase):
         self.assertTrue(colors.waiting(self.PROPOSAL, None))
         self.assertFalse(colors.waiting({"status": "no-card"}, None))
 
-    def test_by_default_only_cards_with_noted_images_and_no_decision_are_read(self):
+    def test_by_default_only_cards_with_noted_images_and_no_accepted_color_are_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             cache = Path(tmp)
-            cards = [dict(CARD, id=name, issuer="X") for name in ("decided", "open", "unfetched")]
-            for name in ("decided", "open"):
+            cards = [dict(CARD, id=name, issuer="X") for name in ("decided", "rejected", "open", "unfetched")]
+            for name in ("decided", "rejected", "open"):
                 fetch.write_json(cache / name / fetch.IMAGES_FILE, {"images": []})
-            decisions = {"decided": {"decision": "accept", "color": "#000000"}}
-            self.assertEqual([c["id"] for c in colors.choose(cards, cache, decisions, [], "", False)], ["open"])
-            self.assertEqual([c["id"] for c in colors.choose(cards, cache, decisions, [], "", True)], ["decided", "open"])
+            decisions = {"decided": {"decision": "accept", "color": "#000000"}, "rejected": {"decision": "reject"}}
+            self.assertEqual([c["id"] for c in colors.choose(cards, cache, decisions, [], "", False)], ["rejected", "open"])
+            self.assertEqual([c["id"] for c in colors.choose(cards, cache, decisions, [], "", True)], ["decided", "rejected", "open"])
             self.assertEqual([c["id"] for c in colors.choose(cards, cache, decisions, ["decided"], "", False)], ["decided"])
+
+    def test_a_color_decision_sits_beside_the_cards_rule_decisions_in_review_decisions(self):
+        rules = {"amex-gold": {"0343f81063c8648b": {"decision": "accept", "decidedAt": "2026-11-14", "rule": "r", "quote": "q"}}}
+        fetch.write_json(self.path, rules)
+        colors.decide("amex-gold", self.PROPOSAL, "accept", path=self.path, today="2026-11-28")
+        saved = json.loads(self.path.read_text())
+        self.assertEqual(saved["amex-gold"]["0343f81063c8648b"], rules["amex-gold"]["0343f81063c8648b"])
+        self.assertEqual(saved["amex-gold"]["color"]["color"], "#C9A45C")
+        self.assertEqual(colors.load_decisions(self.path), {"amex-gold": saved["amex-gold"]["color"]})
+        self.assertEqual(review.card_review({"cardId": "amex-gold", "rules": [], "rejected": []}, saved)["rules"], [])
+
+
+class AfterExtractTests(unittest.TestCase):
+    def test_extract_on_the_command_line_reads_the_colors_of_cards_without_an_accepted_one(self):
+        ran = []
+        with mock.patch.object(colors, "load_decisions", return_value={}), \
+                mock.patch.object(colors, "choose", side_effect=lambda cards, *rest: cards[:1]), \
+                mock.patch.object(colors, "run", side_effect=lambda cards, *rest, **named: ran.append(cards) or {"ok": 1}):
+            extract.read_colors_after([CARD, dict(CARD, id="other")], client=None)
+        self.assertEqual(ran, [[CARD]])
 
 
 class ShippedBankColorsTests(unittest.TestCase):

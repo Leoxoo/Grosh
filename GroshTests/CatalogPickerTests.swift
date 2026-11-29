@@ -53,21 +53,41 @@ struct CatalogPickerTests {
     @Test func aCardAddedFromTheCatalogStartsInTheNearestPaletteColor() throws {
         let catalog = try catalog()
         let blue = try #require(catalog.card("amex-blue"))
-        #expect(CardDraft.new(from: blue, catalogColor: catalog.catalogColor(of: blue)).color == .blue)
+        #expect(CardDraft.new(from: blue, in: catalog).color == .blue)
         let boa = try #require(catalog.card("boa-cash"))
-        #expect(CardDraft.new(from: boa, catalogColor: catalog.catalogColor(of: boa)).color == .red)
+        #expect(CardDraft.new(from: boa, in: catalog).color == .red)
         let lone = try #require(catalog.card("lone-card"))
-        #expect(CardDraft.new(from: lone, catalogColor: catalog.catalogColor(of: lone)).color == .blue)
-        #expect(CardDraft.new(from: lone).color == .blue)
+        #expect(CardDraft.new(from: lone, in: catalog).color == .blue)
     }
 
-    @Test func everyBankColorTheAppShipsIsReadable() throws {
-        let shipped = try RewardsCatalog.bundled()
-        for (bank, hex) in shipped.bankColors ?? [:] {
-            #expect(RGBColor(hex: hex) != nil, "\(bank): \(hex)")
-        }
-        for card in shipped.cards {
-            #expect(card.color.map { RGBColor(hex: $0) != nil } ?? true, "\(card.id): \(card.color ?? "")")
+    @Test func aColorIsWrittenBackAsTheCatalogWroteIt() throws {
+        let data = try JSONEncoder().encode(try #require(RGBColor(hex: "#c9a45c")))
+        #expect(String(decoding: data, as: UTF8.self) == "\"#C9A45C\"")
+        #expect(try JSONDecoder().decode(RGBColor.self, from: data) == RGBColor(hex: "#C9A45C"))
+    }
+
+    @Test func aColorNotWrittenRRGGBBReadsAsNoneAndItsFallbackShows() throws {
+        var cards = Self.cards
+        cards[0]["color"] = "gold"
+        let catalog = try RewardsCatalog(data: Fixture.data(
+            cards: cards, extra: ["bankColors": ["American Express": "#006FCF", "Bank of America": "red"]]
+        ))
+        #expect(catalog.cards.count == Self.cards.count)
+        let gold = try #require(catalog.card("amex-gold"))
+        #expect(gold.color == nil)
+        #expect(catalog.catalogColor(of: gold) == RGBColor(hex: "#006FCF"))
+        #expect(catalog.bankColor("Bank of America") == nil)
+    }
+
+    /// The app falls back on a color it can't read, so a typo would only show as gray: this catches it first.
+    @Test func everyColorTheAppShipsIsWrittenRRGGBB() throws {
+        let url = try #require(Bundle.main.url(forResource: "rewards-catalog", withExtension: "json"))
+        let file = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let bankColors = try #require(file["bankColors"] as? [String: String])
+        #expect(!bankColors.isEmpty)
+        let cardColors = (file["cards"] as? [[String: Any]] ?? []).compactMap { $0["color"] as? String }
+        for hex in Array(bankColors.values) + cardColors {
+            #expect(RGBColor(hex: hex) != nil, "\(hex)")
         }
     }
 
@@ -104,9 +124,9 @@ struct CatalogPickerTests {
             == ["boa-cash"])
         #expect(catalog.sections(matching: "", filter: CatalogFilter(rewardKind: .points)).flatMap(\.cards).map(\.id)
             == ["amex-biz", "amex-gold"])
-        #expect(catalog.sections(matching: "", filter: CatalogFilter(rewardKind: .points, isBusiness: false))
+        #expect(catalog.sections(matching: "", filter: CatalogFilter(rewardKind: .points, audience: .personal))
             .flatMap(\.cards).map(\.id) == ["amex-gold"])
-        #expect(catalog.sections(matching: "", filter: CatalogFilter(isBusiness: true)).flatMap(\.cards).map(\.id)
+        #expect(catalog.sections(matching: "", filter: CatalogFilter(audience: .business)).flatMap(\.cards).map(\.id)
             == ["amex-biz"])
         #expect(catalog.sections(matching: "cash", filter: CatalogFilter(bank: "American Express"))
             .flatMap(\.cards).map(\.id) == ["amex-blue"])
@@ -118,15 +138,37 @@ struct CatalogPickerTests {
         #expect(ids == ["amex-blue", "amex-biz", "boa-cash"])
     }
 
-    @Test func onlyChoicesThatNarrowTheListAreOffered() throws {
-        let choices = CatalogFilterChoices(try catalog().cards)
+    @Test func aChoiceIsOfferedOnlyWhenTheCatalogHasCardsForIt() throws {
+        let choices = try catalog().filterChoices
         #expect(choices.banks == ["American Express", "Bank of America", "Lone Credit Union"])
         #expect(choices.rewardKinds == [.cashback, .points])
         #expect(choices.offersNoAnnualFee)
-        #expect(choices.offersPersonalOrBusiness)
+        #expect(choices.audiences == [.personal, .business])
 
-        let oneBank = CatalogFilterChoices(try RewardsCatalog(data: Fixture.data(cards: [Self.cards[1]])).cards)
-        #expect(oneBank.isEmpty)
+        let oneCard = try RewardsCatalog(data: Fixture.data(cards: [Self.cards[1]])).filterChoices
+        #expect(oneCard.banks == ["American Express"])
+        #expect(oneCard.rewardKinds == [.cashback])
+        #expect(oneCard.offersNoAnnualFee)
+        #expect(oneCard.audiences == [.personal])
+
+        let feeOnly = try RewardsCatalog(data: Fixture.data(cards: [Self.cards[0]])).filterChoices
+        #expect(!feeOnly.offersNoAnnualFee)
+        #expect(RewardsCatalog.empty.filterChoices.isEmpty)
+    }
+
+    @Test func aCardsAnnualFeeIsAFeeNoFeeOrUnknown() throws {
+        let catalog = try catalog()
+        #expect(try #require(catalog.card("amex-gold")).knownAnnualFee == .dollars(325))
+        #expect(try #require(catalog.card("amex-blue")).knownAnnualFee == .noFee)
+        #expect(try #require(catalog.card("lone-card")).knownAnnualFee == nil)
+    }
+
+    @Test func eachCardInASectionHasItsCatalogColorAndEachSectionItsBankColor() throws {
+        let sections = try catalog().sections(matching: "", filter: CatalogFilter())
+        #expect(sections[0].color == RGBColor(hex: "#006FCF"))
+        #expect(sections[0].cards.first { $0.id == "amex-gold" }?.color == RGBColor(hex: "#C9A45C"))
+        #expect(sections[0].cards.first { $0.id == "amex-blue" }?.color == RGBColor(hex: "#006FCF"))
+        #expect(sections[2].color == nil)
     }
 
     @Test func anEmptyFilterIsEmpty() {

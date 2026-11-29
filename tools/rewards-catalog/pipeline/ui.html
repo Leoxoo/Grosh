@@ -197,8 +197,8 @@
         <button data-job="extract:ids:force" title="Asks the model again about the ticked cards, even those already extracted">Redo ticked</button>
         <button data-job="extract:all:force">Redo all</button>
       </div>
-      <div class="group"><span class="name">Card colors</span>
-        <button data-job="colors:missing" title="Shows the model each card's images and asks for its color. Only cards whose color nobody has decided; never asks about rules.">Not decided yet</button>
+      <div class="group"><span class="name">Read card colors</span>
+        <button data-job="colors:missing" title="Shows the model each card's images and asks for its color. Only cards without an accepted color; never asks about rules.">Not accepted yet</button>
         <button data-job="colors:ids">Ticked</button>
         <button data-job="colors:all:force" title="Asks again about every card with noted images, even where nothing changed">Redo all</button>
       </div>
@@ -979,7 +979,7 @@ function colorBox(id, col) {
         p.color ? h("button", { type: "button", class: "primary", text: "Accept", onclick: () => send("accept") }) : null,
         h("button", { type: "button", text: "Reject", title: "No color of its own: the app shows its bank's", onclick: () => send("reject") }),
         typed, h("button", { type: "button", text: "Use this color", onclick: () => send("accept", typed.value.trim()) })))
-      : h("div", { class: "row" }, h("span", { class: "small muted", text: col.imagesNoted ? "Not read yet: Card colors › Ticked, or type one." : "No card images noted yet: fetch the page (Note card images, for a card fetched before)." }),
+      : h("div", { class: "row" }, h("span", { class: "small muted", text: col.imagesNoted ? "Not read yet: Read card colors › Ticked, or type one." : "No card images noted yet: fetch the page (Note card images, for a card fetched before)." }),
           verdict, typed, h("button", { type: "button", text: "Use this color", onclick: () => send("accept", typed.value.trim()) })));
   return box;
 }

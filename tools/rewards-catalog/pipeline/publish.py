@@ -5,8 +5,8 @@
     python3 tools/rewards-catalog/pipeline/publish.py --major 2     # start Catalog version 2.01
 
 reads catalog-seed.json (the cards), cache/candidates/ (each card's rules), review-decisions.json (what
-a person accepted), card-options.json (whether a card's bonuses add up), color-decisions.json (each card's
-accepted color) and bank-colors.json (each bank's Bank color), and writes
+a person accepted: each rule, and each card's color), card-options.json (whether a card's bonuses add up) and
+bank-colors.json (each bank's Bank color), and writes
 Grosh/Resources/rewards-catalog.json, the one file the app bundles and the only copy of the catalog.
 
 The catalog carries its Catalog version, `{"major", "minor"}`, which the app shows as 1.01, 1.02 ... 1.99, 1.100:
@@ -159,7 +159,7 @@ def with_color(entry: dict, color_decisions: dict) -> dict:
 # Where publish reads and writes: the seed, the candidates, the decisions, the card options and the catalog. ui.Paths has the same
 # fields, for the web page's own (test) folders.
 PATHS = SimpleNamespace(seed=SEED, candidates=extract.CANDIDATES, decisions=review.DECISIONS, options=review.OPTIONS, catalog=OUT,
-                        color_decisions=colors.DECISIONS, bank_colors=colors.BANK_COLORS)
+                        bank_colors=colors.BANK_COLORS)
 
 
 def publish(paths=PATHS, today: str = "", kept: list | None = None, major: int | None = None) -> dict:
@@ -169,7 +169,7 @@ def publish(paths=PATHS, today: str = "", kept: list | None = None, major: int |
     found = {path.stem: fetch.read_json(path, None) for path in sorted(paths.candidates.glob("*.json"))}
     document = catalog(cards, found, review.load_decisions(paths.decisions), fetch.read_json(paths.catalog, None),
                        today or date.today().isoformat(), review.load_options(paths.options), kept,
-                       colors.load_decisions(paths.color_decisions), colors.load_bank_colors(paths.bank_colors), major)
+                       colors.load_decisions(paths.decisions), colors.load_bank_colors(paths.bank_colors), major)
     fetch.write_json(paths.catalog, document)
     return document
 

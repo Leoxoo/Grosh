@@ -5,11 +5,12 @@ import SwiftUI
 /// opening its details and the bank's own words), its rotating quarters, what applies to the whole card, and the page it
 /// was checked on. Select, at the top right, picks it.
 struct CatalogCardPreview: View {
-    let card: CatalogCard
-    let color: RGBColor?
+    let choice: CatalogCardChoice
     let select: () -> Void
 
     @Environment(\.today) private var today
+
+    private var card: CatalogCard { choice.card }
 
     var body: some View {
         let rewards = CardRewards(previewing: card)
@@ -17,7 +18,7 @@ struct CatalogCardPreview: View {
         List {
             Section {
                 VStack(spacing: 12) {
-                    CatalogCardSwatch(color: color?.color ?? .gray, height: 120)
+                    CatalogCardSwatch(color: choice.color?.color ?? .gray, height: 120)
                         .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
                     VStack(spacing: 4) {
                         Text(card.name)
@@ -34,27 +35,13 @@ struct CatalogCardPreview: View {
             }
 
             Section(Strings.Rewards.rewards) {
-                ForEach(page.earned) { earning in
-                    NavigationLink {
-                        EarnedRateDetailView(earning: earning, rewards: rewards, currencyCode: Money.defaultCurrencyCode)
-                    } label: {
-                        EarnedRateRow(earning: earning)
-                    }
-                }
+                EarnedRateRows(page: page, rewards: rewards, currencyCode: Money.defaultCurrencyCode)
                 ForEach(page.choices) { choice in
                     ChoiceRow(choice: choice)
                 }
-                if let rotating = page.rotatingWithoutQuarter {
-                    ConditionalRow(text: Strings.Rewards.onRotatingCategories(CardRateText.percent(rotating.effectiveRate)))
-                }
-                ForEach(Array(page.conditional.enumerated()), id: \.offset) { _, rate in
-                    NavigationLink {
-                        CardRateDetailView(rate: rate, rewards: rewards, currencyCode: Money.defaultCurrencyCode)
-                    } label: {
-                        ConditionalRow(text: CardRateText.condition(of: rate))
-                    }
-                }
-                if page.earned.isEmpty && page.choices.isEmpty && page.conditional.isEmpty && page.rotatingWithoutQuarter == nil {
+                ConditionalRateRows(page: page, rewards: rewards, currencyCode: Money.defaultCurrencyCode)
+                if page.earned.isEmpty && page.choices.isEmpty && page.conditional.isEmpty
+                    && page.rotatingWithoutQuarter == nil {
                     Text(Strings.Rewards.noRatesYet)
                         .foregroundStyle(.secondary)
                 }
@@ -93,7 +80,7 @@ struct CatalogCardPreview: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button(Strings.Rewards.select, action: select)
+                Button(Strings.Common.select, action: select)
             }
         }
     }

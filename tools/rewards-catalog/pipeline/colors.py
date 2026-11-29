@@ -8,12 +8,14 @@
 For each chosen card it downloads the card images fetch.py noted on its page (cache/<id>/images.json) into
 cache/<id>/images/, shows them to the model the page's settings name, and asks which one shows this card and the card's
 main color. It writes the proposal to cache/colors/<id>.json. It never asks about the card's Rules, so cards a person
-already reviewed aren't read again (ADR-0017). A card is asked again only when its images or the model change.
+already reviewed aren't read again (ADR-0017). A card is asked again only when the image it chose changes or the model
+(or this prompt) does; a card with no chosen image is asked again when any of its images changes.
 
 Nothing here trusts the model's color: code checks only that the image it chose is one it was shown and that the
 color is written #RRGGBB. A person accepts, rejects or fixes each color on the review page, saved in
-data/color-decisions.json (committed), and only an accepted color is published. A card without one shows its bank's
-Bank color, from inputs/bank-colors.json. The card art is never committed or published.
+review-decisions.json (committed) beside the card's rule decisions, under "color", and only an accepted color is
+published. A card without one shows its bank's Bank color, from inputs/bank-colors.json. The card art is never committed
+or published.
 """
 
 import argparse
@@ -30,9 +32,12 @@ from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).parent))
 import extract  # noqa: E402
 import fetch  # noqa: E402
+import review  # noqa: E402
 
 PROPOSALS = fetch.CACHE / "colors"
-DECISIONS = fetch.DATA / "color-decisions.json"
+DECISIONS = review.DECISIONS
+# Where a card's color decision sits among its rule decisions: never a rule key, which is 16 hex digits.
+DECISION_KEY = "color"
 BANK_COLORS = fetch.INPUTS / "bank-colors.json"
 PROMPT_VERSION = "1"
 IMAGE_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
@@ -125,7 +130,8 @@ def build_messages(card: dict, images: list[dict], folder: Path) -> list[dict]:
 
 def read_reply(content: str, image_count: int) -> tuple[int | None, str | None]:
     """The 1-based image the model chose and its color, or ValueError when the reply breaks a check: an image it
-    wasn't shown, a color not written #RRGGBB, or a color for no image. Nothing here trusts the model."""
+    wasn't shown, or a color not written #RRGGBB for the image it chose. With no image chosen, any color is ignored and
+    the answer is (None, None). Nothing here trusts the model."""
     try:
         reply = json.loads(content)
     except ValueError as problem:
@@ -143,11 +149,17 @@ def read_reply(content: str, image_count: int) -> tuple[int | None, str | None]:
     return image, checked
 
 
-def up_to_date(path: Path, hashed: str | None, model: str) -> bool:
-    """Whether a card's saved proposal is for these images, this model and this prompt (and didn't fail)."""
-    previous = fetch.read_json(path, None)
-    return bool(previous and previous.get("status") != "failed"
-                and (previous.get("imagesHash"), previous.get("model"), previous.get("promptVersion")) == (hashed, model, PROMPT_VERSION))
+def up_to_date(previous: dict | None, images: list[dict], model: str) -> bool:
+    """Whether a card's saved proposal still stands for these images, this model and this prompt (and didn't fail).
+    One that chose an image stands while that image is still among them, unchanged: the others changing doesn't matter.
+    One that chose none (or had no images) stands only while all its images are the same."""
+    if not previous or previous.get("status") == "failed":
+        return False
+    if (previous.get("model"), previous.get("promptVersion")) != (model, PROMPT_VERSION):
+        return False
+    if previous.get("imageHash"):
+        return any(image["hash"] == previous["imageHash"] for image in images)
+    return previous.get("imagesHash") == images_hash(images)
 
 
 def propose(card: dict, client: extract.ChatServer, cache: Path, proposals: Path, get, throttle: fetch.Throttle,
@@ -157,14 +169,20 @@ def propose(card: dict, client: extract.ChatServer, cache: Path, proposals: Path
     ok          the model chose an image and named its color
     no-card     none of the images is the card
     no-images   fetch noted no images on its page, or none could be read
-    unchanged   the images and the model are the same as last time: the saved proposal stands
+    unchanged   the chosen image (or, with none chosen, every image) and the model are as last time: it stands
     failed      the model's reply broke a check, or the server failed (`error` says which)
     """
     path = proposals / f"{card['id']}.json"
     images = download_images(card, cache, get, throttle, robots)
     hashed = images_hash(images)
-    if not force and up_to_date(path, hashed, client.model):
-        return {**fetch.read_json(path, {}), "status": "unchanged"}
+    previous = fetch.read_json(path, None)
+    if not force and up_to_date(previous, images, client.model):
+        if previous.get("imageHash"):  # the chosen image may sit at another place among them now
+            chosen = next(image for image in images if image["hash"] == previous["imageHash"])
+            previous = {**previous, "image": chosen["url"], "imageFile": chosen["file"], "imagesHash": hashed,
+                        "images": [image["url"] for image in images]}
+            fetch.write_json(path, previous)
+        return {**previous, "status": "unchanged"}
     proposal = {"card": card["id"], "model": client.model, "promptVersion": PROMPT_VERSION, "imagesHash": hashed,
                 "images": [image["url"] for image in images], "proposedAt": today or date.today().isoformat()}
     if not images:
@@ -189,14 +207,16 @@ def propose(card: dict, client: extract.ChatServer, cache: Path, proposals: Path
 
 
 def load_decisions(path: Path = DECISIONS) -> dict:
-    return fetch.read_json(path, {})
+    """Each card's color decision, by card id, read from review-decisions.json."""
+    return {card: saved[DECISION_KEY] for card, saved in fetch.read_json(path, {}).items() if DECISION_KEY in saved}
 
 
 def decide(card_id: str, proposal: dict | None, decision: str, color: str | None = None, path: Path = DECISIONS,
            today: str = "") -> dict:
     """Save a person's accept or reject of a card's color. Accepting takes the proposal's color, or `color` when they
     typed one (which needs no proposal). The decision keeps the image the proposal came from, so a new image's proposal
-    waits for review again while the accepted color stays published. Returns every decision."""
+    waits for review again while the accepted color stays published. It is saved in review-decisions.json under the
+    card's "color", leaving its rule decisions alone. Returns every card's color decision."""
     if decision not in DECISION_VALUES:
         raise ValueError(f"decision must be one of {DECISION_VALUES}")
     typed = hex_color(color) if color else None
@@ -205,15 +225,15 @@ def decide(card_id: str, proposal: dict | None, decision: str, color: str | None
     proposed = (proposal or {}).get("color")
     if decision == "accept" and not (typed or proposed):
         raise ValueError("There is no color to accept: type one")
-    decisions = load_decisions(path)
-    decisions[card_id] = {
+    every = fetch.read_json(path, {})
+    every.setdefault(card_id, {})[DECISION_KEY] = {
         "decision": decision, "decidedAt": today or date.today().isoformat(),
         **({"color": typed or proposed} if decision == "accept" else {}),
         **({"proposed": proposed} if proposed else {}),
         **({"image": proposal["image"], "imageHash": proposal["imageHash"]} if proposal and proposal.get("image") else {}),
     }
-    fetch.write_json(path, decisions)
-    return decisions
+    fetch.write_json(path, every)
+    return load_decisions(path)
 
 
 def accepted_color(card_id: str, decisions: dict) -> str | None:
@@ -231,8 +251,9 @@ def waiting(proposal: dict | None, decided: dict | None) -> bool:
 
 
 def settled(card_id: str, decisions: dict) -> bool:
-    """Whether a person has decided the card's color, either way: the default run leaves these alone."""
-    return card_id in decisions
+    """Whether a person has accepted a color for the card: the default run leaves these alone. A rejected one is read
+    again, since a new image may show the card."""
+    return accepted_color(card_id, decisions) is not None
 
 
 # --- A run -----------------------------------------------------------------------------------
@@ -240,7 +261,7 @@ def settled(card_id: str, decisions: dict) -> bool:
 
 def choose(cards: list[dict], cache: Path, decisions: dict, only: list[str], issuer: str, every: bool) -> list[dict]:
     """The cards to read: those named or of the issuer, among cards whose images were noted; by default only those
-    whose color nobody has decided."""
+    without an accepted color."""
     chosen = [c for c in fetch.select(cards, only, issuer, None) if fetch.images_noted(c["id"], cache)]
     return chosen if every or only else [c for c in chosen if not settled(c["id"], decisions)]
 
@@ -267,8 +288,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Read each card's color from its card art, with a vision model.")
     parser.add_argument("--only", nargs="+", default=[], metavar="ID")
     parser.add_argument("--issuer", default="")
-    parser.add_argument("--all", action="store_true", help="every card with noted images, not only those whose color isn't decided")
-    parser.add_argument("--force", action="store_true", help="ask again even when the images and the model are unchanged")
+    parser.add_argument("--all", action="store_true", help="every card with noted images, not only those without an accepted color")
+    parser.add_argument("--force", action="store_true", help="ask again even when the chosen image and the model are unchanged")
     saved = fetch.read_json(extract.SAVED_SETTINGS, {})
     parser.add_argument("--base-url", default=os.environ.get("LLM_BASE_URL") or saved.get("baseUrl", extract.DEFAULT_URL))
     parser.add_argument("--model", default=os.environ.get("LLM_MODEL") or saved.get("model", extract.DEFAULT_MODEL))

@@ -2,7 +2,8 @@ import SwiftUI
 
 /// A searchable list of the rewards catalog's cards, matching name and bank, a section per bank with its Bank color,
 /// with filter chips above it and Custom card first when it is offered. Each card shows in its Catalog color
-/// (ADR-0017) and opens its preview, whose Select picks it. Add Card opens on it, and so does linking a Card that has no rewards yet. Use inside a `NavigationStack`.
+/// (ADR-0017) and opens its preview, whose Select picks it. Add Card opens on it, and so does linking a Card that has
+/// no rewards yet. Use inside a `NavigationStack`.
 struct CatalogCardSearch: View {
     /// Whether Custom card is the first choice, as when adding a Card.
     var offersCustomCard = false
@@ -38,16 +39,15 @@ struct CatalogCardSearch: View {
             }
             ForEach(sections) { section in
                 Section {
-                    ForEach(section.cards) { card in
-                        let color = catalog.catalogColor(of: card)
+                    ForEach(section.cards) { choice in
                         NavigationLink {
-                            CatalogCardPreview(card: card, color: color) { pick(card) }
+                            CatalogCardPreview(choice: choice) { pick(choice.card) }
                         } label: {
-                            CatalogCardRow(card: card, color: color)
+                            CatalogCardRow(choice: choice)
                         }
                     }
                 } header: {
-                    CatalogBankHeader(bank: section.bank, color: catalog.bankColor(section.bank))
+                    CatalogBankHeader(bank: section.bank, color: section.color)
                 } footer: {
                     if section.id == sections.last?.id {
                         VStack(alignment: .leading, spacing: 6) {
@@ -62,7 +62,7 @@ struct CatalogCardSearch: View {
         }
         .tint(.primary)
         .safeAreaBar(edge: .top, spacing: 0) {
-            CatalogFilterBar(filter: $filter, choices: CatalogFilterChoices(catalog.cards))
+            CatalogFilterBar(filter: $filter, choices: catalog.filterChoices)
         }
         .overlay {
             if sections.isEmpty && !catalog.cards.isEmpty {
@@ -84,7 +84,7 @@ struct CatalogCardSearch: View {
 }
 
 /// The chips that narrow the catalog cards: a Bank menu, Cash back · Points · Miles, No annual fee and Personal ·
-/// Business, each only where it would narrow the list (``CatalogFilterChoices``).
+/// Business, each only when the catalog has cards for it (``CatalogFilterChoices``).
 private struct CatalogFilterBar: View {
     @Binding var filter: CatalogFilter
     let choices: CatalogFilterChoices
@@ -115,12 +115,9 @@ private struct CatalogFilterBar: View {
                     if choices.offersNoAnnualFee {
                         toggle(Strings.Rewards.noAnnualFee, isOn: filter.noAnnualFee) { filter.noAnnualFee.toggle() }
                     }
-                    if choices.offersPersonalOrBusiness {
-                        toggle(Strings.Rewards.personal, isOn: filter.isBusiness == false) {
-                            filter.isBusiness = filter.isBusiness == false ? nil : false
-                        }
-                        toggle(Strings.Rewards.business, isOn: filter.isBusiness == true) {
-                            filter.isBusiness = filter.isBusiness == true ? nil : true
+                    ForEach(choices.audiences, id: \.self) { audience in
+                        toggle(audience.filterTitle, isOn: filter.audience == audience) {
+                            filter.audience = filter.audience == audience ? nil : audience
                         }
                     }
                 }
@@ -170,6 +167,26 @@ extension RewardKind {
     }
 }
 
+extension CardAudience {
+    /// How the picker names it: Personal or Business.
+    var filterTitle: LocalizedStringResource {
+        switch self {
+        case .personal: Strings.Rewards.personal
+        case .business: Strings.Rewards.business
+        }
+    }
+}
+
+extension CatalogAnnualFee {
+    /// How a catalog card's badge and details say it: "$95 annual fee" or No annual fee.
+    var title: LocalizedStringResource {
+        switch self {
+        case .noFee: Strings.Rewards.noAnnualFee
+        case .dollars(let fee): Strings.Rewards.annualFee(CardRateText.dollars(fee))
+        }
+    }
+}
+
 /// A bank's section header: its name after a dot in its Bank color.
 private struct CatalogBankHeader: View {
     let bank: String
@@ -189,25 +206,20 @@ private struct CatalogBankHeader: View {
 /// One catalog card in the picker: a swatch in its Catalog color, its name, its bank and network (the network only
 /// when it isn't the bank's own name), its annual fee or a No annual fee badge, and a Business badge.
 private struct CatalogCardRow: View {
-    let card: CatalogCard
-    let color: RGBColor?
+    let choice: CatalogCardChoice
 
     var body: some View {
         HStack(spacing: 12) {
-            CatalogCardSwatch(color: color?.color ?? .gray)
+            CatalogCardSwatch(color: choice.color?.color ?? .gray)
             VStack(alignment: .leading, spacing: 3) {
-                Text(card.name)
+                Text(choice.card.name)
                     .fontWeight(.semibold)
-                Text(card.bankAndNetwork)
+                Text(choice.card.bankAndNetwork)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                badges
+                CatalogCardBadges(card: choice.card)
             }
         }
-    }
-
-    private var badges: some View {
-        CatalogCardBadges(card: card)
     }
 }
 
@@ -218,19 +230,22 @@ struct CatalogCardBadges: View {
     var showsKind = false
 
     var body: some View {
-        let fee = card.annualFee.flatMap { $0 > 0 ? $0 : nil }
-        if showsKind || card.hasNoAnnualFee || fee != nil || card.isBusiness {
+        let fee = card.knownAnnualFee
+        if showsKind || fee != nil || card.isBusiness {
             HStack(spacing: 6) {
                 if showsKind {
                     Text(card.rewardKind.filterTitle)
                         .capsuleBadge(.secondary, on: .secondary)
                 }
-                if card.hasNoAnnualFee {
-                    Text(Strings.Rewards.noAnnualFee)
+                switch fee {
+                case .noFee?:
+                    Text(CatalogAnnualFee.noFee.title)
                         .capsuleBadge(.green, on: .green)
-                } else if let fee {
-                    Text(Strings.Rewards.annualFee(CardRateText.dollars(fee)))
+                case let fee?:
+                    Text(fee.title)
                         .capsuleBadge(.secondary, on: .secondary)
+                case nil:
+                    EmptyView()
                 }
                 if card.isBusiness {
                     Text(Strings.Rewards.business)
@@ -244,8 +259,11 @@ struct CatalogCardBadges: View {
 /// A small card in a credit card's proportions, filled with a Catalog color, with a hairline edge so a white, silver
 /// or black card still shows on either background.
 struct CatalogCardSwatch: View {
+    /// How tall a swatch is in the picker's rows, Custom card's too.
+    static let rowHeight: CGFloat = 26
+
     let color: Color
-    var height: CGFloat = 26
+    var height: CGFloat = rowHeight
 
     var body: some View {
         let corner = height * 0.15
@@ -269,7 +287,7 @@ private struct CustomCardSwatch: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
-            .frame(width: 26 * CropShape.creditCard.aspect, height: 26)
+            .frame(width: CatalogCardSwatch.rowHeight * CropShape.creditCard.aspect, height: CatalogCardSwatch.rowHeight)
             .accessibilityHidden(true)
     }
 }
@@ -321,11 +339,7 @@ struct CatalogCardLabel: View {
     }
 
     private var details: String {
-        let fee: String? = switch card.annualFee {
-        case let fee? where fee > 0: String(localized: Strings.Rewards.annualFee(CardRateText.dollars(fee)))
-        case .some: String(localized: Strings.Rewards.noAnnualFee)
-        case nil: nil
-        }
+        let fee = card.knownAnnualFee.map { String(localized: $0.title) }
         return [card.bankAndNetwork, fee].compactMap(\.self).joined(separator: " · ")
     }
 }

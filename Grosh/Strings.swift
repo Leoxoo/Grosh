@@ -15,6 +15,7 @@ nonisolated enum Strings {
         static let cancel: LocalizedStringResource = "Cancel"
         static let done: LocalizedStringResource = "Done"
         static let save: LocalizedStringResource = "Save"
+        static let select: LocalizedStringResource = "Select"
         static let add: LocalizedStringResource = "Add"
         static let edit: LocalizedStringResource = "Edit"
         static let delete: LocalizedStringResource = "Delete"
@@ -228,7 +229,6 @@ nonisolated enum Strings {
         static let selectTransactions: LocalizedStringResource = "Select Transactions"
         static let more: LocalizedStringResource = "More"
         static let viewByCategory: LocalizedStringResource = "View by Category"
-        static let select: LocalizedStringResource = "Select"
         static let noTransactionSelected: LocalizedStringResource = "No Transaction Selected"
         static let selectTransactionDescription: LocalizedStringResource = "Select a transaction to see its details."
         static let estimated: LocalizedStringResource = "Estimated"
@@ -489,7 +489,6 @@ nonisolated enum Strings {
         static let catalogVersion: LocalizedStringResource = "Catalog version"
         static func catalogVersionUpdated(_ version: String, _ day: String) -> LocalizedStringResource { "Catalog version \(version) · updated \(day)" }
         static func catalogUpdated(_ day: String) -> LocalizedStringResource { "Updated \(day). It comes with the app: an app update brings the newest." }
-        static let select: LocalizedStringResource = "Select"
         static let noRatesYet: LocalizedStringResource = "No rates are in the catalog for this card yet."
         static func checkedOn(_ day: String) -> LocalizedStringResource { "Checked on its bank's page \(day)." }
         static let change: LocalizedStringResource = "Change"
@@ -533,7 +532,7 @@ nonisolated enum Strings {
         static let noCard: LocalizedStringResource = "No Card"
         static func rowsFooter(_ reward: String) -> LocalizedStringResource { "Swipe a Card to make it your Go-to for \(reward). Rates are compared as if what each one needs is done." }
         static func noRates(_ reward: String) -> LocalizedStringResource { "No Card earns on \(reward) yet." }
-        static let noRatesMessage: LocalizedStringResource = "Add rewards to a Card in Account → Cards."
+        static let noRatesMessage: LocalizedStringResource = "Choose a catalog card or enter rates for a Card in Account → Cards."
         static let couldntChange: LocalizedStringResource = "Couldn't Change Go-to Card"
     }
 

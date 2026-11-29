@@ -269,6 +269,10 @@ _Avoid_: Brand color, issuer color
 A Catalog card's color: the main color of its card art, as a person reviewed it, or else its bank's Bank color. Choosing a catalog card shows it, and a Card added from a Catalog card starts with the Palette color nearest to it, which the user can change. Linking a Card that already exists, or Change catalog card, never changes the Card's color. The card art itself is never shipped (ADR-0017).
 _Avoid_: Card art color, brand color
 
+**Palette color**:
+One of the named colors a wallet, category or Card can be (red, orange … blue, indigo … gray), stored by name so it follows the system's colors in light and dark mode. A Catalog color is any color; a Card added from a Catalog card takes the Palette color nearest to it.
+_Avoid_: Theme color, color option
+
 **Rule**:
 One rate a Catalog card earns and where: a rate, the catalog categories it covers, and any cap, requirement, dates or tier. Every Rule carries its **Quote**, the issuer's sentence that states it, word for word from the page.
 _Avoid_: Offer, benefit, reward
