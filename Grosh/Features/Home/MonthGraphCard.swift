@@ -64,25 +64,29 @@ private struct HomeMonthGraphContent: View {
             earliest: earliest, forgiven: forgiven, currencyCode: currencyCode, otherIncome: otherIncome
         )
         let months = TimeRange.month.pastPeriods(from: firstDay, today: today)
+        // One card: the months on top, then the line the list draws between rows, then Spent and Income and the graph.
         Section {
-            HStack {
-                Spacer()
-                Button(Strings.Home.seeReports) { isShowingReport = true }
-                    .font(.subheadline)
-            }
-            .listRowBackground(Color.clear)
             PeriodStrip(periods: months, selection: $period, current: currentPeriod, today: today)
-                // The strip pads its own tabs, and sits above the card rather than on it.
+                // Edge to edge across the card's top; the strip pads its own tabs.
+                .padding(.vertical, 6)
                 .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
                 .onChange(of: months) { _, months in
                     period.showCurrentPeriod(currentPeriod, unlessOfferedBy: months)
                 }
+            HomeMonthGraphCard(
+                month: month, firstDay: firstDay, forgiven: forgiven, today: today, currencyCode: currencyCode,
+                otherIncome: otherIncome, side: $side, comparesWithLastYear: $comparesWithLastYear
+            )
+        } header: {
+            // As My Wallets' header: the title, and the link to the rest on the right.
+            HStack {
+                Text(Strings.Home.reports)
+                Spacer()
+                Button(Strings.Home.seeReports) { isShowingReport = true }
+                    .font(.subheadline)
+                    .textCase(nil)
+            }
         }
-        HomeMonthGraphCard(
-            month: month, firstDay: firstDay, forgiven: forgiven, today: today, currencyCode: currencyCode,
-            otherIncome: otherIncome, side: $side, comparesWithLastYear: $comparesWithLastYear
-        )
     }
 
     /// The Current period: this month.
@@ -161,7 +165,7 @@ private struct HomeMonthGraphCard: View {
     }
 }
 
-/// A list section holding the Month graph's card: a Spent tab and an Income tab, each naming its month's total so
+/// The Month graph's card, the rows of a list section: a Spent tab and an Income tab, each naming its month's total so
 /// far, then the chart of the tab shown and the legend under it with the "vs last year" switch. It draws the graphs as
 /// given, and keeps the day the user left the marker on, whichever tab is shown.
 struct MonthGraphCard: View {
@@ -175,21 +179,19 @@ struct MonthGraphCard: View {
     @State private var scrubbedDay: CalendarDay?
 
     var body: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 0) {
-                    tab(spent)
-                    tab(income)
-                }
-                MonthGraphChart(graph: graph, selection: selection)
-                MonthGraphLegend(graph: graph, comparesWithLastYear: $comparesWithLastYear)
-                    // Clear of the day numbers under the chart.
-                    .padding(.top, 8)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 0) {
+                tab(spent)
+                tab(income)
             }
-            .padding(.vertical, 4)
-            // A day of another month isn't on this month's chart.
-            .onChange(of: graph.span) { scrubbedDay = nil }
+            MonthGraphChart(graph: graph, selection: selection)
+            MonthGraphLegend(graph: graph, comparesWithLastYear: $comparesWithLastYear)
+                // Clear of the day numbers under the chart.
+                .padding(.top, 8)
         }
+        .padding(.vertical, 4)
+        // A day of another month isn't on this month's chart.
+        .onChange(of: graph.span) { scrubbedDay = nil }
     }
 
     private var graph: MonthGraph {

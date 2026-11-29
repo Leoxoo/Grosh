@@ -153,6 +153,7 @@ nonisolated enum Strings {
         static let showTotal: LocalizedStringResource = "Show Total"
         static let hideTotal: LocalizedStringResource = "Hide Total"
         static let totalBalance: LocalizedStringResource = "Total balance"
+        static let reports: LocalizedStringResource = "Reports"
         static let seeReports: LocalizedStringResource = "See reports"
         static let vsLastYear: LocalizedStringResource = "vs last year"
         static let recentTransactions: LocalizedStringResource = "Recent transactions"
