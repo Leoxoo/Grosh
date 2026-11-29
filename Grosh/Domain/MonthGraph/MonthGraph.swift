@@ -40,7 +40,7 @@ struct MonthGraph {
     let currencyCode: String
     /// The days the period covers, which the line runs across.
     let span: GraphSpan
-    /// The legend's name for the line, as the strip above the card names the period: "This month", "Last month",
+    /// The legend's name for the line, as the strip on the card's top names the period: "This month", "Last month",
     /// "07/2026".
     let lineName: String
     /// What the gray line is, which the legend and the popup name it after: Last year when the "vs last year" switch

@@ -213,7 +213,7 @@ On a Credit card's statement view, the transactions from the two days before the
 ### Reports
 
 **Month graph**:
-Home's card with a Spent tab and an Income tab, each naming its month's total so far. The tab shown draws the running total of its month as a line beside a gray line to compare it with and, for the current month, a dotted line for what the Recurring transactions will still add. Every month is laid out as 0–100% of its length, so months of different lengths line up. A strip of months above the card, from the month of the first transaction that counts through this month, picks the month both tabs show; it opens on this month.
+Home's card with a Spent tab and an Income tab, each naming its month's total so far. The tab shown draws the running total of its month as a line beside a gray line to compare it with and, for the current month, a dotted line for what the Recurring transactions will still add. Every month is laid out as 0–100% of its length, so months of different lengths line up. A strip of months along the card's top, under a "Reports" header with See reports, from the month of the first transaction that counts through this month, picks the month both tabs show; it opens on this month.
 _Avoid_: Report this month
 
 **Spent**:

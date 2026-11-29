@@ -1,8 +1,8 @@
 import SwiftData
 import SwiftUI
 
-/// Home's Month graph: the month strip, with a link to the Report, then one card with a Spent tab and an Income tab. The
-/// tab shown draws the running total of the month the strip picks beside the Average of the months before it, or the
+/// Home's Month graph: one card under a "Reports" header with See reports, the month strip along its top, then a Spent
+/// tab and an Income tab. The tab shown draws the running total of the month the strip picks beside the Average of the months before it, or the
 /// same month last year while the "vs last year" switch, which both tabs share, is on. A month the strip no longer
 /// offers, once the only transaction that counted in it is gone, gives way to this month. Its amounts show even while
 /// the Total is hidden, and are in the Total's currency (``WalletSelection/currencyCode(among:)``), as the Report's
