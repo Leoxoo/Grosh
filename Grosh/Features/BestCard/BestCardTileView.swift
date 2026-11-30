@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// One Reward category's tile on Best Card: the Card it shows (its image, or its symbol), the Reward category, the
-/// Effective rate in a green capsule, and what the rate Needs. A star marks the user's Go-to card, and an orange mark
-/// says another Card earns more and Needs nothing more. A Reward category no Card earns on shows 0%.
+/// One Reward category's tile on Best Card: the Card it shows (its image, or its symbol, and always its name, since a
+/// symbol's color alone does not say which Card it is), the Reward category, the Effective rate in a green capsule, and
+/// what the rate Needs. A star marks the user's Go-to card, and an orange mark says another Card earns more and Needs
+/// nothing more. A Reward category no Card earns on shows 0%.
 struct BestCardTileView: View {
     let tile: BestCardTile
 
@@ -26,10 +27,17 @@ struct BestCardTileView: View {
                 .minimumScaleFactor(0.8)
             EffectiveRateBadge(rate: CardRateText.percent(tile.shown?.earning.effectiveRate ?? 0))
                 .font(.subheadline)
-            Text(caption)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(cardName)
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                // Kept, empty, when the rate Needs nothing, so every tile is the same height.
+                Text(needs ?? " ")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .opacity(needs == nil ? 0 : 1)
+            }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -47,11 +55,15 @@ struct BestCardTileView: View {
         }
     }
 
-    /// The line under the rate: what it Needs, else the Card's name, or "No Card".
-    private var caption: String {
-        guard let shown = tile.shown else { return String(localized: Strings.BestCard.noCard) }
-        let needs = shown.earning.needs.map(CardRateText.need)
-        return needs.isEmpty ? shown.card.name : needs.joined(separator: " · ")
+    /// The line under the rate: the Card's name, or "No Card".
+    private var cardName: String {
+        tile.shown?.card.name ?? String(localized: Strings.BestCard.noCard)
+    }
+
+    /// The line under the Card's name: what the rate Needs, or nil when it Needs nothing.
+    private var needs: String? {
+        let needs = tile.shown?.earning.needs.map(CardRateText.need) ?? []
+        return needs.isEmpty ? nil : needs.joined(separator: " · ")
     }
 
     private var accessibilityLabel: String {
