@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+#
+# The rewards catalog's one launcher, so nothing needs finding in pipeline/.
+#
+#   ./start                      the review page, opened in your browser (Ctrl-C to stop)
+#   ./start --port 9000          the same, on another port
+#   ./start fetch --images       a stage on the command line: fetch, extract, colors, publish or seed,
+#   ./start colors --only ID     with that stage's own flags (./start <stage> --help lists them)
+#
+# Runs from anywhere: it finds its own folder. See PIPELINE.md.
+
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+pipeline="$here/pipeline"
+
+case "${1:-}" in
+    fetch | extract | colors | publish)
+        stage=$1
+        shift
+        exec python3 "$pipeline/$stage.py" "$@"
+        ;;
+    seed)
+        shift
+        exec python3 "$pipeline/build_seed.py" "$@"
+        ;;
+    "" | --*)
+        exec python3 "$pipeline/ui.py" --open "$@"
+        ;;
+    -h | help)
+        sed -n '3,10p' "$0" | sed 's/^# \{0,1\}//'
+        ;;
+    *)
+        echo "No stage called '$1'. Run ./start help." >&2
+        exit 2
+        ;;
+esac

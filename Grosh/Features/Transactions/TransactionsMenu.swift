@@ -40,7 +40,7 @@ struct TransactionsMenu: View {
             }
 
             Section {
-                Button(Strings.Transactions.select, systemImage: "checkmark.circle", action: startSelecting)
+                Button(Strings.Common.select, systemImage: "checkmark.circle", action: startSelecting)
             }
 
             Section {

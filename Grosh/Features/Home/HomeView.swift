@@ -43,12 +43,8 @@ private struct HomeContent: View {
                         WalletRow(wallet: wallet, balances: balances)
                     }
                 } header: {
-                    HStack {
-                        Text(Strings.Home.myWallets)
-                        Spacer()
+                    LinkedSectionHeader(Strings.Home.myWallets) {
                         NavigationLink(Strings.Home.seeAll) { WalletListView() }
-                            .font(.subheadline)
-                            .textCase(nil)
                     }
                 }
 
@@ -67,8 +63,9 @@ private struct HomeContent: View {
             .reportPresentation(isPresented: $isShowingReport) {
                 ReportView(startingOn: monthPeriod)
             }
-            .transactionSearchButton()
+            // The bar shows the outer toolbar item first, so Search sits to the left of the bell.
             .dueRemindersBell()
+            .transactionSearchButton()
             .addTransactionButton()
         }
     }
