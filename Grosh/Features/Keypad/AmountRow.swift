@@ -79,6 +79,8 @@ struct AmountRow<Label: View>: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(.default, tap)
+        // What the form scrolls to once the Keypad comes up here (``SwiftUI/View/keypad(_:)``).
+        .id(field)
     }
 
     private var isTypingHere: Bool {
