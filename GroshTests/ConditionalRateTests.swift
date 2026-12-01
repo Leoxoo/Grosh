@@ -125,6 +125,20 @@ struct ConditionalRateTests {
         #expect(january.map(\.effectiveRate) == [5, 5, 3, 3, 1])
     }
 
+    /// A Bonus's stated rate already holds the Base rate, so one Bonus alone is shown as itself, not as Base plus what it
+    /// adds: Drugstores is 3%, not 1% + 2%.
+    @Test func aSingleBonusIsNotShownAddedUp() throws {
+        let (card, catalog) = try linked(Self.flex())
+        let drugstores = try #require(earning(card, catalog, "drugstores"))
+        #expect(drugstores.effectiveRate == 3)
+        #expect(!drugstores.isAddedUp)
+        #expect(drugstores.parts.map(\.adds) == [3])
+        #expect(drugstores.parts.first?.rate.reward.id == "drugstores")
+        let groceries = try #require(earning(card, catalog, "groceries"))
+        #expect(groceries.parts.map(\.adds) == [5])
+        #expect(CardRateText.breakdown(of: groceries) == "Oct–Dec quarter")
+    }
+
     @Test func withoutAddingUpThePageShowsTheBestSingleRate() throws {
         let (card, catalog) = try linked(Self.flex(stacks: false))
         let dining = try #require(CardRewards(of: card, in: catalog).page(on: TestStore.today).earned.first)
