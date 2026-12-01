@@ -90,6 +90,20 @@ struct SavedBalanceTests {
         #expect(saves.count == 0)
     }
 
+    @Test func aWalletFetchedAfterTheBalancesWereReadKeepsItsBalance() throws {
+        let savings = context.addWallet("Savings")
+        record(7_450_38, on: day(2026, 9, 8))
+        record(36_240_44, on: day(2025, 3, 2), in: savings)
+        try context.save()
+        // A context holding no wallet yet, as Home's is on a cold launch, when it reads its balances before its wallets.
+        let fresh = ModelContext(store.container)
+
+        let balances = try WalletBalances.read(asOf: today, in: fresh)
+        let wallets = try fresh.fetch(Wallet.notDeleted)
+
+        #expect(wallets.map { balances.balance(of: $0).cents } == [7_450_38, 36_240_44])
+    }
+
     @Test func whenTheSavedTotalsCantBeReadTheBalancesAreCountedFromEveryTransaction() throws {
         // A refusal, so the failure this test causes on purpose is logged as info rather than failing the log check.
         struct Unreadable: RuleRefusal {}

@@ -62,15 +62,22 @@ extension Wallet {
 /// the other screens add it up in one pass over the transactions outside Recently Deleted that they already hold, as
 /// ``NotDeletedTransactions`` keeps them.
 nonisolated struct WalletBalances {
-    private let centsByWallet: [ObjectIdentifier: Int]
+    /// Keyed by each wallet's `persistentModelID`, not by the wallet object: balances read from the saved totals hold no
+    /// wallet, so the wallets a screen fetches afterwards may be new objects, at new addresses (``read(asOf:in:)``).
+    private let centsByWallet: [PersistentIdentifier: Int]
 
     /// The balances on `today` of the wallets `transactions` belong to, from every transaction outside Recently
-    /// Deleted: those dated today or earlier count.
+    /// Deleted: those dated today or earlier count. Adds up by wallet object, which `transactions` hold while it
+    /// counts, and keys each wallet by its `persistentModelID` once at the end.
     init(_ transactions: some Sequence<some DatedAmount>, asOf today: CalendarDay) {
-        var centsByWallet: [ObjectIdentifier: Int] = [:]
+        var counted: [ObjectIdentifier: (wallet: Wallet, cents: Int)] = [:]
         for transaction in transactions where transaction.dayRaw <= today.rawValue {
             guard let wallet = transaction.wallet else { continue }
-            centsByWallet[ObjectIdentifier(wallet), default: 0] += transaction.netCents
+            counted[ObjectIdentifier(wallet), default: (wallet, 0)].cents += transaction.netCents
+        }
+        var centsByWallet: [PersistentIdentifier: Int] = [:]
+        for (wallet, cents) in counted.values {
+            centsByWallet[wallet.persistentModelID, default: 0] += cents
         }
         self.centsByWallet = centsByWallet
     }
@@ -82,13 +89,13 @@ nonisolated struct WalletBalances {
     init(
         monthNets: [WalletMonthTotals.WalletMonth: Int], datedLaterThisMonth: some Sequence<some DatedAmount>
     ) {
-        var centsByWallet: [ObjectIdentifier: Int] = [:]
+        var centsByWallet: [PersistentIdentifier: Int] = [:]
         for (month, netCents) in monthNets {
             centsByWallet[month.wallet, default: 0] += netCents
         }
         for transaction in datedLaterThisMonth {
             guard let wallet = transaction.wallet else { continue }
-            centsByWallet[ObjectIdentifier(wallet), default: 0] -= transaction.netCents
+            centsByWallet[wallet.persistentModelID, default: 0] -= transaction.netCents
         }
         self.centsByWallet = centsByWallet
     }
@@ -131,7 +138,7 @@ nonisolated struct WalletBalances {
 
     /// The wallet's balance, in its own currency.
     func balance(of wallet: Wallet) -> Money {
-        Money(cents: centsByWallet[ObjectIdentifier(wallet)] ?? 0, currencyCode: wallet.currencyCode)
+        Money(cents: centsByWallet[wallet.persistentModelID] ?? 0, currencyCode: wallet.currencyCode)
     }
 
     /// The Total of `wallets`: the balances of those that count in it (``Wallet/countsInTotal``), added up per

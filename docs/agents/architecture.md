@@ -44,7 +44,7 @@ Screens read the day from `@Environment(\.today)`, a `CalendarDay`. The app sets
 
 **Balances and sums read `LedgerEntry`.** A `LedgerEntry` copies a transaction's wallet, day and amount once and is refreshed only when a save changes them. Balance-style code takes `some Sequence<some DatedAmount>` and works on either. Reading a model's properties while a screen draws is the slow path; 16k of them is a quarter of a second.
 
-**One pass, keyed by identity.** Totals over many wallets or categories are one loop into a `[ObjectIdentifier: Int]` (see `WalletBalances`), never a filter per wallet. Sort keys are read once before sorting (`TransactionOrder`).
+**One pass, keyed by identity.** Totals over many wallets or categories are one loop into a `[ObjectIdentifier: Int]` (see `WalletBalances`), never a filter per wallet. Sort keys are read once before sorting (`TransactionOrder`). An `ObjectIdentifier` only names a model while something holds that object: a result that outlives the loop, or is read from models nothing holds (the saved month totals' wallets), is keyed by `persistentModelID`, converted once per wallet at the end. Otherwise the context may hand the screen new objects at new addresses, and a wallet reads $0 or another wallet's balance.
 
 **Computed properties on a model stay in memory.** A model's computed property is read per row, per balance and per report pass, so it may only read the model's own stored values. Two things turn it into a per-row store hit:
 
