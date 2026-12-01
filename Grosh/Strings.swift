@@ -156,8 +156,6 @@ nonisolated enum Strings {
         static let reports: LocalizedStringResource = "Reports"
         static let seeReports: LocalizedStringResource = "See reports"
         static let vsLastYear: LocalizedStringResource = "vs last year"
-        static let recentTransactions: LocalizedStringResource = "Recent transactions"
-        static let recentTransactionsEmpty: LocalizedStringResource = "Transactions you add show up here."
         static let weekEnd: LocalizedStringResource = "week end"
         static let monthEnd: LocalizedStringResource = "month end"
         static let quarterEnd: LocalizedStringResource = "quarter end"
@@ -406,7 +404,6 @@ nonisolated enum Strings {
         static let tooManyChoices: LocalizedStringResource = "This rate is earned on fewer categories."
         static let quarterlyBonus: LocalizedStringResource = "Quarterly Bonus"
         static let spendingLimit: LocalizedStringResource = "Spending limit"
-        static let activateWithBank: LocalizedStringResource = "Grosh counts this bonus as earned. Your bank may ask you to activate it each quarter."
         static let howItAddsUp: LocalizedStringResource = "How It Adds Up"
         static let addsUpFooter: LocalizedStringResource = "This card's bonuses add up: a purchase earns the base rate plus what each bonus covering it adds."
         static let baseRate: LocalizedStringResource = "Base rate"
@@ -983,9 +980,7 @@ nonisolated enum Strings {
         static let marimba: LocalizedStringResource = "Marimba"
         static let glassBells: LocalizedStringResource = "Glass bells"
         static let bubblePops: LocalizedStringResource = "Bubble pops"
-        static let topSpending: LocalizedStringResource = "Top spending"
         static let budgetsMessage: LocalizedStringResource = "Set a spending limit for a category and see how much is left each month."
-        static let topSpendingMessage: LocalizedStringResource = "Your biggest spending categories this month will appear here."
     }
 
     /// Choosing and cropping a Card's image or a category's icon.

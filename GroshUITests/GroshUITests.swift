@@ -140,10 +140,11 @@ final class GroshUITests: XCTestCase {
             save.tap()
             walk.expectGone(sheet, "The Add Transaction sheet")
         }
-        walk.step("Home → see the new Expense") {
+        walk.step("Transactions → see the new Expense") {
+            walk.openTab("Transactions")
             let row = walk.element(containing: note)
             walk.reveal(row, in: app.collectionViews.firstMatch)
-            walk.expect(row, "the new Expense in Recent transactions")
+            walk.expect(row, "the new Expense in the transaction list")
         }
         // The search comes last. Its keyboard does not reliably go away, and it covers the tab bar, so nothing
         // after it can tap a tab.

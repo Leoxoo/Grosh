@@ -1,8 +1,8 @@
 import SwiftData
 import SwiftUI
 
-/// The Home tab: the Total, the user's wallets, the Month graph with its Spent and Income tabs, and the coming-soon
-/// cards. Its toolbar opens search and the bell of due Loan and Debt reminders.
+/// The Home tab: the Total, the user's wallets, and the Month graph with its Spent and Income tabs. Its toolbar opens
+/// search and the bell of due Loan and Debt reminders.
 struct HomeView: View {
     @Environment(\.today) private var today
 
@@ -52,10 +52,6 @@ private struct HomeContent: View {
                     today: today, period: $monthPeriod, isShowingReport: $isShowingReport,
                     currencyCode: WalletSelection.total.currencyCode(among: wallets)
                 )
-
-                HomeComingSoonCards()
-
-                RecentTransactionsSection(today: today)
             }
             .navigationTitle(Strings.Screens.home)
             .tabRootTitle(Strings.Screens.home)
