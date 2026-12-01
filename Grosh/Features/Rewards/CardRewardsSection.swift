@@ -235,10 +235,6 @@ struct QuartersSection: View {
             .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
         } header: {
             Text(Strings.Rewards.quarterlyBonus)
-        } footer: {
-            if quarters.contains(where: \.needsActivation) {
-                Text(Strings.Rewards.activateWithBank)
-            }
         }
     }
 }
