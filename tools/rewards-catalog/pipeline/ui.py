@@ -29,6 +29,8 @@ What the page does:
     shows it beside the image it came from to accept, reject or fix.
 """
 
+from __future__ import annotations
+
 import argparse
 import base64
 import json

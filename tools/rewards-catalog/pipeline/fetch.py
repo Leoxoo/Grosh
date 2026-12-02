@@ -36,6 +36,8 @@ card's page, saved as cache/<id>/calendar.txt, and hashed on its own (`calendarH
 Only the standard library is used, apart from Playwright for pages that need a browser (requirements.txt).
 """
 
+from __future__ import annotations
+
 import argparse
 import difflib
 import gzip

@@ -1,5 +1,7 @@
 """Offline tests for extract.py (no LM Studio needed): python3 -m unittest discover -s tools/rewards-catalog"""
 
+from __future__ import annotations
+
 import io
 import json
 import re

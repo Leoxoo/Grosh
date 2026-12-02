@@ -18,6 +18,8 @@ published. A card without one shows its bank's Bank color, from inputs/bank-colo
 or published.
 """
 
+from __future__ import annotations
+
 import argparse
 import base64
 import hashlib

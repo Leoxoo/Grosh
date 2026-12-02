@@ -14,6 +14,8 @@ each publish whose catalog changed raises the minor number by one, and one that 
 number changes only when a person says so (`--major 2`), and the minor number then starts again at 1 (2.01).
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import sys

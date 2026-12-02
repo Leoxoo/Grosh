@@ -34,6 +34,8 @@ Afterwards it reads the colors of the cards it chose that have no accepted color
 Extract does.
 """
 
+from __future__ import annotations
+
 import argparse
 import bisect
 import json
