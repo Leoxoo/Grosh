@@ -20,3 +20,10 @@ extension AppStorage where Value: RawRepresentable & Sendable, Value.RawValue ==
         self.init(wrappedValue: setting.defaultValue, setting.key)
     }
 }
+
+extension AppStorage where Value: RawRepresentable & Sendable, Value.RawValue == Int {
+    /// The stored value of `setting`, kept as its raw value under its key and starting at its default.
+    init(_ setting: AppSetting<Value>) {
+        self.init(wrappedValue: setting.defaultValue, setting.key)
+    }
+}

@@ -159,9 +159,10 @@ final class GroshUITests: XCTestCase {
         }
     }
 
-    /// The Best Card tab on the 16k store, whose Cards have no rewards, so every tile shows 0%: Customize hides a tile
-    /// and brings it back, a tile opens its Reward category, Location says it is coming, and search finds a Reward
-    /// category whose tile isn't shown. It leaves the tiles as it found them.
+    /// The Best Card tab on the 16k store, whose Cards have no rewards, so every tile shows 0%: Customize → Add
+    /// Categories hides a tile and brings it back, Reorder Categories lists only the shown tiles, Layout shows them in
+    /// one column and back in three, a tile opens its Reward category, Location says it is coming, and search finds a
+    /// Reward category whose tile isn't shown. It leaves the tiles as it found them.
     @MainActor
     func testBestCard() {
         let app = XCUIApplication()
@@ -192,6 +193,21 @@ final class GroshUITests: XCTestCase {
                 XCTAssertTrue(gas.isSelected, "\(walk.current): Gas isn't checked after tapping it again.")
             }
             walk.expect(walk.tile("gas"), "the Gas tile, shown again")
+        }
+        walk.step("Best Card → reorder") {
+            walk.customizeMenu("Reorder Categories")
+            let sheet = app.navigationBars["Reorder Categories"]
+            walk.expect(sheet, "Reorder Categories")
+            walk.expect(walk.reorderRow("gas"), "the shown Gas row")
+            XCTAssertFalse(walk.reorderRow("hotels").exists, "\(walk.current): Hotels is listed, but its tile is hidden.")
+            sheet.buttons["Done"].tap()
+            walk.expectGone(sheet, "Reorder Categories")
+        }
+        walk.step("Best Card → layout") {
+            walk.customizeMenu("One Column")
+            walk.expect(walk.tile("dining"), "the Dining tile, in one column")
+            walk.customizeMenu("Three Columns")
+            walk.expect(walk.tile("dining"), "the Dining tile, in three columns")
         }
         walk.step("Best Card → open a tile") {
             walk.tile("dining").tap()
@@ -296,16 +312,29 @@ private final class Walk {
         app.descendants(matching: .any).matching(identifier: "BestCard.tile.\(id)").firstMatch
     }
 
-    /// Opens Best Card's Customize, hands `change` the Gas row, and closes it with Done.
+    /// Opens Best Card's Customize → Add Categories, hands `change` the Gas row, and closes it with Done.
     func customize(_ change: (XCUIElement) -> Void) {
-        app.buttons["Customize"].tap()
-        let sheet = app.navigationBars["Customize"]
-        expect(sheet, "Customize")
+        customizeMenu("Add Categories")
+        let sheet = app.navigationBars["Add Categories"]
+        expect(sheet, "Add Categories")
         let gas = app.descendants(matching: .any).matching(identifier: "BestCard.customize.gas").firstMatch
         expect(gas, "the Gas row")
         change(gas)
         sheet.buttons["Done"].tap()
-        expectGone(sheet, "Customize")
+        expectGone(sheet, "Add Categories")
+    }
+
+    /// Opens Best Card's Customize menu and taps its item `item`.
+    func customizeMenu(_ item: String) {
+        app.buttons["Customize"].tap()
+        let button = app.buttons[item]
+        expect(button, "Customize → \(item)")
+        button.tap()
+    }
+
+    /// Reorder Categories' row for the Reward category `id`.
+    func reorderRow(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "BestCard.reorder.\(id)").firstMatch
     }
 
     /// Opens the tab called `name` and waits for its screen, which has the same title.

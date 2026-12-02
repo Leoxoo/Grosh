@@ -1,6 +1,14 @@
 import Foundation
 
-/// Which Reward categories Best Card shows as tiles, and in what order: the user's Customize.
+/// How many columns Best Card's tiles sit in: Customize → Layout. One column shows each as a row.
+nonisolated enum BestCardColumns: Int, CaseIterable, Hashable, Sendable {
+    case one = 1, two, three
+
+    var count: Int { rawValue }
+}
+
+/// Which Reward categories Best Card shows as tiles, and in what order: Customize → Add Categories and Reorder
+/// Categories.
 nonisolated struct BestCardLayout: Codable, Equatable, Sendable {
     /// Every Reward category as the user last arranged them, shown or not, by id.
     var order: [String]
@@ -49,28 +57,34 @@ nonisolated struct BestCardLayout: Codable, Equatable, Sendable {
         arranged(listed).filter(\.isShown).map(\.reward)
     }
 
-    /// The layout once the tile of `id` is shown when it was hidden, or hidden when it was shown.
+    /// The layout once the tile of `id` is shown, after the other shown tiles, when it was hidden, or hidden when it
+    /// was shown.
     func toggled(_ id: String, in listed: [RewardCategory]) -> BestCardLayout {
-        var layout = normalized(listed)
-        if layout.hidden.contains(id) { layout.hidden.removeAll { $0 == id } } else { layout.hidden.append(id) }
-        return layout
+        var (shown, hidden) = split(listed)
+        if let index = hidden.firstIndex(of: id) {
+            hidden.remove(at: index)
+            shown.append(id)
+        } else if let index = shown.firstIndex(of: id) {
+            shown.remove(at: index)
+            hidden.insert(id, at: 0)
+        }
+        return BestCardLayout(order: shown + hidden, hidden: hidden)
     }
 
-    /// The layout once the Reward categories at `source` in ``arranged(_:)`` are moved to before `destination`, as a
-    /// list's drag reports it.
+    /// The layout once the shown tiles at `source` in ``shown(_:)`` are moved to before `destination`, as a list's
+    /// drag reports it. Hidden ones stay hidden, after them.
     func moved(from source: IndexSet, to destination: Int, in listed: [RewardCategory]) -> BestCardLayout {
-        var layout = normalized(listed)
-        let moving = source.map { layout.order[$0] }
-        var kept = layout.order.enumerated().filter { !source.contains($0.offset) }.map(\.element)
+        let (shown, hidden) = split(listed)
+        let moving = source.map { shown[$0] }
+        var kept = shown.enumerated().filter { !source.contains($0.offset) }.map(\.element)
         kept.insert(contentsOf: moving, at: destination - source.count { $0 < destination })
-        layout.order = kept
-        return layout
+        return BestCardLayout(order: kept + hidden, hidden: hidden)
     }
 
-    /// The layout naming exactly the Reward categories in `listed`, in ``arranged(_:)`` order.
-    private func normalized(_ listed: [RewardCategory]) -> BestCardLayout {
+    /// The ids of the Reward categories in `listed`, shown and hidden, each in ``arranged(_:)`` order.
+    private func split(_ listed: [RewardCategory]) -> (shown: [String], hidden: [String]) {
         let arranged = arranged(listed)
-        return BestCardLayout(order: arranged.map(\.reward.id), hidden: arranged.filter { !$0.isShown }.map(\.reward.id))
+        return (arranged.filter(\.isShown).map(\.reward.id), arranged.filter { !$0.isShown }.map(\.reward.id))
     }
 }
 
