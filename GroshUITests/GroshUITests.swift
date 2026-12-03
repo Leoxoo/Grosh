@@ -159,10 +159,11 @@ final class GroshUITests: XCTestCase {
         }
     }
 
-    /// The Best Card tab on the 16k store, whose Cards have no rewards, so every tile shows 0%: Customize → Add
-    /// Categories hides a tile and brings it back, Reorder Categories lists only the shown tiles, Layout shows them in
-    /// one column and back in three, a tile opens its Reward category, Location says it is coming, and search finds a
-    /// Reward category whose tile isn't shown. It leaves the tiles as it found them.
+    /// The Best Card tab on the 16k store, whose Cards have no rewards, so every tile shows 0%: Customize → Choose
+    /// Reward Categories hides a tile and brings it back, Reorder Reward Categories lists only the shown tiles, Layout
+    /// shows them in one column and back in three, a tile opens its Reward category, Location says it is coming, and search finds a
+    /// Reward category whose tile isn't shown. Gas, checked again, goes after the other shown tiles, so the first run
+    /// moves it there and later runs leave it where they found it.
     @MainActor
     func testBestCard() {
         let app = XCUIApplication()
@@ -176,32 +177,34 @@ final class GroshUITests: XCTestCase {
         }
         walk.step("Best Card → open") {
             walk.openTab("Best Card")
+            // An earlier run that stopped in the layout step may have left the tiles in one column, with Gas off screen.
+            walk.customizeMenu("Three Columns")
             for reward in ["dining", "groceries", "gas"] {
                 walk.expect(walk.tile(reward), "the \(reward) tile")
             }
         }
         walk.step("Best Card → customize") {
             // Gas is a starter tile. An earlier run that stopped half-way may have left it hidden, so it is shown first.
-            walk.customize { gas in
+            walk.chooseRewardCategories { gas in
                 if !gas.isSelected { gas.tap() }
                 gas.tap()
                 XCTAssertFalse(gas.isSelected, "\(walk.current): Gas is still checked after tapping it.")
             }
             walk.expectGone(walk.tile("gas"), "The Gas tile")
-            walk.customize { gas in
+            walk.chooseRewardCategories { gas in
                 gas.tap()
                 XCTAssertTrue(gas.isSelected, "\(walk.current): Gas isn't checked after tapping it again.")
             }
             walk.expect(walk.tile("gas"), "the Gas tile, shown again")
         }
         walk.step("Best Card → reorder") {
-            walk.customizeMenu("Reorder Categories")
-            let sheet = app.navigationBars["Reorder Categories"]
-            walk.expect(sheet, "Reorder Categories")
+            walk.customizeMenu("Reorder Reward Categories")
+            let sheet = app.navigationBars["Reorder Reward Categories"]
+            walk.expect(sheet, "Reorder Reward Categories")
             walk.expect(walk.reorderRow("gas"), "the shown Gas row")
             XCTAssertFalse(walk.reorderRow("hotels").exists, "\(walk.current): Hotels is listed, but its tile is hidden.")
             sheet.buttons["Done"].tap()
-            walk.expectGone(sheet, "Reorder Categories")
+            walk.expectGone(sheet, "Reorder Reward Categories")
         }
         walk.step("Best Card → layout") {
             walk.customizeMenu("One Column")
@@ -312,16 +315,16 @@ private final class Walk {
         app.descendants(matching: .any).matching(identifier: "BestCard.tile.\(id)").firstMatch
     }
 
-    /// Opens Best Card's Customize → Add Categories, hands `change` the Gas row, and closes it with Done.
-    func customize(_ change: (XCUIElement) -> Void) {
-        customizeMenu("Add Categories")
-        let sheet = app.navigationBars["Add Categories"]
-        expect(sheet, "Add Categories")
-        let gas = app.descendants(matching: .any).matching(identifier: "BestCard.customize.gas").firstMatch
+    /// Opens Best Card's Customize → Choose Reward Categories, hands `change` the Gas row, and closes it with Done.
+    func chooseRewardCategories(_ change: (XCUIElement) -> Void) {
+        customizeMenu("Choose Reward Categories")
+        let sheet = app.navigationBars["Choose Reward Categories"]
+        expect(sheet, "Choose Reward Categories")
+        let gas = app.descendants(matching: .any).matching(identifier: "BestCard.choose.gas").firstMatch
         expect(gas, "the Gas row")
         change(gas)
         sheet.buttons["Done"].tap()
-        expectGone(sheet, "Add Categories")
+        expectGone(sheet, "Choose Reward Categories")
     }
 
     /// Opens Best Card's Customize menu and taps its item `item`.
@@ -332,7 +335,7 @@ private final class Walk {
         button.tap()
     }
 
-    /// Reorder Categories' row for the Reward category `id`.
+    /// Reorder Reward Categories' row for the Reward category `id`.
     func reorderRow(_ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: "BestCard.reorder.\(id)").firstMatch
     }

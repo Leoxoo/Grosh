@@ -7,11 +7,12 @@ import SwiftUI
 /// Card on the left, the names in the middle, the rate on the right.
 struct BestCardTileView: View {
     let tile: BestCardTile
-    var isRow = false
+    /// How many columns Best Card shows its tiles in; in one, each is a row.
+    var columns = BestCardColumns.three
 
     var body: some View {
         Group {
-            if isRow { row } else { stacked }
+            if columns == .one { row } else { stacked }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -246,6 +246,16 @@ struct BestCardTests {
         #expect(Set(layout.hidden) == Set(starting.hidden))
     }
 
+    @Test func chooseRewardCategoriesListsThemByNameWithEverythingElseLast() {
+        let listed = RewardCategory.listed(own: [own])
+        let byName = BestCardLayout.byName(listed).map(\.name)
+        #expect(Set(byName) == Set(listed.map(\.name)))
+        #expect(byName.last == RewardCategory.everythingElse.name)
+        let others = byName.dropLast()
+        #expect(Array(others) == others.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+        #expect(others.contains("Pet stores"))
+    }
+
     @Test func eachColumnChoiceHasItsCount() {
         #expect(BestCardColumns.allCases.map(\.count) == [1, 2, 3])
         #expect(AppSettings.bestCardColumns.defaultValue == .three)

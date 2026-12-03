@@ -5,7 +5,8 @@ import SwiftUI
 /// the unarchived Card that earns the most on it (``BestCardTileView``). Search finds any Reward category, shown or not,
 /// by its name or by the name of one of the user's categories counting as it, from a Search button beside Customize, as
 /// on Transactions, so the title stays in the bar (ADR-0009). Customize is a menu: Layout picks one, two or three
-/// columns, Add Categories chooses which tiles show, and Reorder Categories orders the ones that do.
+/// columns, Choose Reward Categories chooses which tiles show, and Reorder Reward Categories orders the ones that do.
+/// On a wide screen, such as iPad's, each choice fits as many columns as tiles of about its width on an iPhone.
 /// Location, beside Category at the top, is still to come.
 struct BestCardView: View {
     private enum Showing: Hashable {
@@ -14,7 +15,7 @@ struct BestCardView: View {
 
     /// The sheet a Customize menu item opens.
     private enum Customizing: String, Identifiable {
-        case add, reorder
+        case choose, reorder
         var id: Self { self }
     }
 
@@ -26,6 +27,7 @@ struct BestCardView: View {
     @AppStorage(AppSettings.bestCardColumns) private var columns
     @CurrentBestCard private var bestCard
     @Query private var categories: [Category]
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         NavigationStack {
@@ -59,10 +61,10 @@ struct BestCardView: View {
             }
             .sheet(item: $customizing) { sheet in
                 switch sheet {
-                case .add:
-                    BestCardAddCategoriesSheet(stored: $storedLayout, listed: $bestCard, categoryNames: categoryNames)
+                case .choose:
+                    BestCardChooseSheet(layout: layout, listed: $bestCard, categoryNames: categoryNames)
                 case .reorder:
-                    BestCardReorderSheet(stored: $storedLayout, listed: $bestCard)
+                    BestCardReorderSheet(layout: layout, listed: $bestCard)
                 }
             }
             .navigationDestination(for: RewardCategory.self) { reward in
@@ -76,10 +78,10 @@ struct BestCardView: View {
         if shown.isEmpty {
             ContentUnavailableView.search(text: query)
         } else {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns.count), spacing: 10) {
+            LazyVGrid(columns: gridColumns, spacing: 10) {
                 ForEach(shown) { reward in
                     NavigationLink(value: reward) {
-                        BestCardTileView(tile: bestCard.tile(for: reward), isRow: columns == .one)
+                        BestCardTileView(tile: bestCard.tile(for: reward), columns: columns)
                     }
                     .buttonStyle(.plain)
                     // Its label changes with the Card shown, so the UI tests find it by the Reward category.
@@ -95,13 +97,15 @@ struct BestCardView: View {
             Section(Strings.BestCard.layout) {
                 ForEach(BestCardColumns.allCases, id: \.self) { choice in
                     Toggle(isOn: Binding(get: { columns == choice }, set: { if $0 { columns = choice } })) {
-                        Label(choice.title, systemImage: choice.systemImage)
+                        choice.label
                     }
                 }
             }
-            Section(Strings.BestCard.categories) {
-                Button(Strings.BestCard.addCategories, systemImage: "plus.circle") { customizing = .add }
-                Button(Strings.BestCard.reorderCategories, systemImage: "arrow.up.arrow.down") { customizing = .reorder }
+            Section(Strings.BestCard.rewardCategories) {
+                Button(Strings.BestCard.chooseRewardCategories, systemImage: "checklist") { customizing = .choose }
+                Button(Strings.BestCard.reorderRewardCategories, systemImage: "arrow.up.arrow.down") {
+                    customizing = .reorder
+                }
             }
         }
     }
@@ -116,14 +120,32 @@ struct BestCardView: View {
         .padding(.top, 40)
     }
 
+    /// The layout as the app keeps it in `UserDefaults` (``BestCardLayout/stored``), read and written as one.
+    private var layout: Binding<BestCardLayout> {
+        Binding(
+            get: { BestCardLayout.read(storedLayout, listed: $bestCard) },
+            set: { storedLayout = $0.stored }
+        )
+    }
+
     /// The tiles shown: the user's chosen ones, or while searching, every Reward category the search finds, in the
     /// user's order.
     private var rewards: [RewardCategory] {
         let listed = $bestCard
-        let layout = BestCardLayout.read(storedLayout, listed: listed)
+        let layout = layout.wrappedValue
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return layout.shown(listed) }
         return BestCardSearch.matches(text, in: layout.arranged(listed).map(\.reward), categoryNames: categoryNames)
+    }
+
+    /// The grid's columns: as many as the user chose on an iPhone's width; on a wider screen, as many as fit tiles of
+    /// about the width that choice gives them on an iPhone, so they don't stretch across it.
+    private var gridColumns: [GridItem] {
+        guard sizeClass == .regular else {
+            return Array(repeating: GridItem(.flexible(), spacing: 10), count: columns.count)
+        }
+        let width = 320 / Double(columns.count)
+        return [GridItem(.adaptive(minimum: width, maximum: width * 2), spacing: 10)]
     }
 
     /// The names of the user's categories counting as each Reward category, by its id, which search also finds.
@@ -137,19 +159,12 @@ struct BestCardView: View {
 }
 
 private extension BestCardColumns {
-    var title: LocalizedStringResource {
+    /// Its name and symbol in Customize → Layout.
+    var label: Label<Text, Image> {
         switch self {
-        case .one: Strings.BestCard.oneColumn
-        case .two: Strings.BestCard.twoColumns
-        case .three: Strings.BestCard.threeColumns
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .one: "list.bullet"
-        case .two: "square.grid.2x2"
-        case .three: "square.grid.3x3"
+        case .one: Label(Strings.BestCard.oneColumn, systemImage: "list.bullet")
+        case .two: Label(Strings.BestCard.twoColumns, systemImage: "square.grid.2x2")
+        case .three: Label(Strings.BestCard.threeColumns, systemImage: "square.grid.3x3")
         }
     }
 }

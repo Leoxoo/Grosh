@@ -7,8 +7,8 @@ nonisolated enum BestCardColumns: Int, CaseIterable, Hashable, Sendable {
     var count: Int { rawValue }
 }
 
-/// Which Reward categories Best Card shows as tiles, and in what order: Customize → Add Categories and Reorder
-/// Categories.
+/// Which Reward categories Best Card shows as tiles, and in what order: Customize → Choose Reward Categories and
+/// Reorder Reward Categories.
 nonisolated struct BestCardLayout: Codable, Equatable, Sendable {
     /// Every Reward category as the user last arranged them, shown or not, by id.
     var order: [String]
@@ -58,7 +58,8 @@ nonisolated struct BestCardLayout: Codable, Equatable, Sendable {
     }
 
     /// The layout once the tile of `id` is shown, after the other shown tiles, when it was hidden, or hidden when it
-    /// was shown.
+    /// was shown. A tile just hidden goes first among the hidden ones, right after the shown tiles, where search lists
+    /// it among the Reward categories whose tiles don't show.
     func toggled(_ id: String, in listed: [RewardCategory]) -> BestCardLayout {
         var (shown, hidden) = split(listed)
         if let index = hidden.firstIndex(of: id) {
@@ -79,6 +80,15 @@ nonisolated struct BestCardLayout: Codable, Equatable, Sendable {
         var kept = shown.enumerated().filter { !source.contains($0.offset) }.map(\.element)
         kept.insert(contentsOf: moving, at: destination - source.count { $0 < destination })
         return BestCardLayout(order: kept + hidden, hidden: hidden)
+    }
+
+    /// Every Reward category in `listed` by name, as Choose Reward Categories lists them, so one is found where it would
+    /// be looked for; Everything else last, as in every list of them.
+    static func byName(_ listed: [RewardCategory]) -> [RewardCategory] {
+        let everythingElse = RewardCategory.everythingElse.id
+        let others = listed.filter { $0.id != everythingElse }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return others + listed.filter { $0.id == everythingElse }
     }
 
     /// The ids of the Reward categories in `listed`, shown and hidden, each in ``arranged(_:)`` order.

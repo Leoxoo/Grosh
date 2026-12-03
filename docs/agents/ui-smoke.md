@@ -55,9 +55,9 @@ Each step is an activity in the test report. Every screen gets 10 seconds to app
 | Step | What it does |
 | --- | --- |
 | `Launch` | As the walk's. Whichever of the two runs first makes today's store; the other finds it made. |
-| `Best Card → open` | The tab and the Dining, Groceries and Gas tiles. |
-| `Best Card → customize` | Unchecks Gas in Customize → Add Categories and waits for its tile to go, then checks it again and waits for it to come back, so the tiles stay as they were. A Gas left unchecked by a run that stopped half-way is checked first. |
-| `Best Card → reorder` | Opens Customize → Reorder Categories and checks it lists Gas, a shown tile, and not Hotels, a hidden one. |
+| `Best Card → open` | The tab, set to Three Columns first in case a run that stopped half-way left one column, and the Dining, Groceries and Gas tiles. |
+| `Best Card → customize` | Unchecks Gas in Customize → Choose Reward Categories and waits for its tile to go, then checks it again and waits for it to come back. A checked tile goes after the other shown ones, so the first run moves Gas to the end and later runs leave it there. A Gas left unchecked by a run that stopped half-way is checked first. |
+| `Best Card → reorder` | Opens Customize → Reorder Reward Categories and checks it lists Gas, a shown tile, and not Hotels, a hidden one. |
 | `Best Card → layout` | Picks One Column in Customize, then Three Columns again, waiting for the Dining tile each time. |
 | `Best Card → open a tile` | Taps Dining, waits for its screen, and goes back. |
 | `Best Card → Location` | Switches to Location, waits for Coming Soon, and switches back. |
@@ -65,7 +65,7 @@ Each step is an activity in the test report. Every screen gets 10 seconds to app
 
 The walk logs each step with `os.Logger`, subsystem `Leoxo.GroshUITests`, category `Steps`: `begin <step>` when it starts and `end <step>` when it ends, at the default level (`notice`), with the step name logged `privacy: .public`. `tools/check-logs` parses exactly these two messages, so keep the wording. It tags logged errors with the step names, so keep them short and stable. A new step is named `<Screen> → <action>`.
 
-The walk finds screens by their navigation bar titles and tabs by their names. Three rows of the Add Transaction form carry accessibility identifiers for it, because their labels change with what is chosen: `TransactionEditor.category`, `TransactionEditor.card` and `TransactionEditor.note`. Best Card's tiles are `BestCard.tile.<Reward category id>` (`BestCard.tile.dining`), because their labels name the Card shown, Add Categories' rows `BestCard.customize.<id>`, and Reorder Categories' rows `BestCard.reorder.<id>`.
+The walk finds screens by their navigation bar titles and tabs by their names. Three rows of the Add Transaction form carry accessibility identifiers for it, because their labels change with what is chosen: `TransactionEditor.category`, `TransactionEditor.card` and `TransactionEditor.note`. Best Card's tiles are `BestCard.tile.<Reward category id>` (`BestCard.tile.dining`), because their labels name the Card shown, Choose Reward Categories' rows `BestCard.choose.<id>`, and Reorder Reward Categories' rows `BestCard.reorder.<id>`.
 
 ## Reading a failure
 
