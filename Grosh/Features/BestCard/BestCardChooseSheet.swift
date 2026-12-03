@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// Best Card's Customize → Choose Reward Categories: every Reward category by name (``BestCardLayout/byName(_:)``),
-/// checked when its tile shows, with a search field so a long list needn't be scrolled. Search finds one by its name or
+/// Best Card's Customize → Choose Reward Categories: every Reward category, the checked ones, whose tiles show, on top
+/// in the tiles' order and the rest by name (``BestCardLayout/choices(_:)``), with a search field so a long list
+/// needn't be scrolled. Search finds one by its name or
 /// by the name of one of the user's categories counting as it, as Best Card's own search does. Tapping one shows its
-/// tile, after the others, or hides it. The order is Reorder Reward Categories' (``BestCardReorderSheet``).
+/// tile, after the others, or hides it, and its row moves to match. The tiles' order is Reorder Reward Categories'
+/// (``BestCardReorderSheet``).
 struct BestCardChooseSheet: View {
     @Binding var layout: BestCardLayout
     /// Every Reward category in list order, the user's own included.
@@ -14,15 +16,15 @@ struct BestCardChooseSheet: View {
     @State private var query = ""
 
     var body: some View {
-        let shown = Set(layout.shown(listed).map(\.id))
-        let rewards = BestCardSearch.matches(query, in: BestCardLayout.byName(listed), categoryNames: categoryNames)
+        let choices = layout.choices(listed)
+        let found = Set(BestCardSearch.matches(query, in: choices.map(\.reward), categoryNames: categoryNames).map(\.id))
+        let rewards = choices.filter { found.contains($0.reward.id) }
         BestCardSheet(title: Strings.BestCard.chooseRewardCategories) {
             List {
                 Section {
-                    ForEach(rewards) { reward in
-                        let isShown = shown.contains(reward.id)
+                    ForEach(rewards, id: \.reward.id) { reward, isShown in
                         Button {
-                            layout = layout.toggled(reward.id, in: listed)
+                            withAnimation { layout = layout.toggled(reward.id, in: listed) }
                         } label: {
                             HStack(spacing: 12) {
                                 BestCardRewardLabel(reward: reward)

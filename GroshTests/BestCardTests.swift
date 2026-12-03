@@ -246,14 +246,21 @@ struct BestCardTests {
         #expect(Set(layout.hidden) == Set(starting.hidden))
     }
 
-    @Test func chooseRewardCategoriesListsThemByNameWithEverythingElseLast() {
+    @Test func chooseRewardCategoriesListsTheShownOnesFirstInTheirOrderThenTheRestByName() {
         let listed = RewardCategory.listed(own: [own])
-        let byName = BestCardLayout.byName(listed).map(\.name)
-        #expect(Set(byName) == Set(listed.map(\.name)))
-        #expect(byName.last == RewardCategory.everythingElse.name)
-        let others = byName.dropLast()
+        let layout = BestCardLayout.read("", listed: listed)
+            .toggled("everything-else", in: listed).toggled("hotels", in: listed).toggled("dining", in: listed)
+        let choices = layout.choices(listed)
+        let shown = layout.shown(listed).map(\.id)
+        #expect(choices.map(\.reward.id).prefix(shown.count) == shown[...])
+        #expect(shown.last == "hotels")
+        #expect(choices.map(\.isShown) == shown.map { _ in true } + Array(repeating: false, count: listed.count - shown.count))
+        let hidden = choices.dropFirst(shown.count).map(\.reward.name)
+        #expect(hidden.last == RewardCategory.everythingElse.name)
+        let others = hidden.dropLast()
         #expect(Array(others) == others.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
-        #expect(others.contains("Pet stores"))
+        #expect(others.contains("Dining"))
+        #expect(Set(choices.map(\.reward.id)) == Set(listed.map(\.id)))
     }
 
     @Test func eachColumnChoiceHasItsCount() {

@@ -179,7 +179,8 @@ final class GroshUITests: XCTestCase {
             walk.openTab("Best Card")
             // An earlier run that stopped in the layout step may have left the tiles in one column, with Gas off screen.
             walk.customizeMenu("Three Columns")
-            for reward in ["dining", "groceries", "gas"] {
+            // Not Gas: a run that stopped in the customize step may have left it hidden, and that step shows it again.
+            for reward in ["dining", "groceries"] {
                 walk.expect(walk.tile(reward), "the \(reward) tile")
             }
         }
@@ -315,15 +316,24 @@ private final class Walk {
         app.descendants(matching: .any).matching(identifier: "BestCard.tile.\(id)").firstMatch
     }
 
-    /// Opens Best Card's Customize → Choose Reward Categories, hands `change` the Gas row, and closes it with Done.
+    /// Opens Best Card's Customize → Choose Reward Categories, searches it for Gas, whose row moves below the checked
+    /// ones when it is unchecked and may be off screen, hands `change` the Gas row, and closes it with Done.
     func chooseRewardCategories(_ change: (XCUIElement) -> Void) {
         customizeMenu("Choose Reward Categories")
         let sheet = app.navigationBars["Choose Reward Categories"]
         expect(sheet, "Choose Reward Categories")
+        let field = app.searchFields.firstMatch
+        expect(field, "the search field")
+        field.tap()
+        field.typeText("Gas")
         let gas = app.descendants(matching: .any).matching(identifier: "BestCard.choose.gas").firstMatch
         expect(gas, "the Gas row")
         change(gas)
-        sheet.buttons["Done"].tap()
+        // While the search is up, its Close takes the place of Done.
+        sheet.buttons["Close"].tap()
+        let done = sheet.buttons["Done"]
+        expect(done, "Done")
+        done.tap()
         expectGone(sheet, "Choose Reward Categories")
     }
 

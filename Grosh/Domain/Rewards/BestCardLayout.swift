@@ -82,13 +82,17 @@ nonisolated struct BestCardLayout: Codable, Equatable, Sendable {
         return BestCardLayout(order: kept + hidden, hidden: hidden)
     }
 
-    /// Every Reward category in `listed` by name, as Choose Reward Categories lists them, so one is found where it would
-    /// be looked for; Everything else last, as in every list of them.
-    static func byName(_ listed: [RewardCategory]) -> [RewardCategory] {
+    /// Every Reward category in `listed` as Choose Reward Categories lists them: the ones whose tiles show first, in the
+    /// tiles' order, so one checked goes last among them as its tile does; then the hidden ones by name, so one is
+    /// found where it would be looked for, Everything else last, as in every list of them.
+    func choices(_ listed: [RewardCategory]) -> [(reward: RewardCategory, isShown: Bool)] {
+        let arranged = arranged(listed)
         let everythingElse = RewardCategory.everythingElse.id
-        let others = listed.filter { $0.id != everythingElse }
+        let hidden = arranged.filter { !$0.isShown }.map(\.reward)
+        let byName = hidden.filter { $0.id != everythingElse }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        return others + listed.filter { $0.id == everythingElse }
+            + hidden.filter { $0.id == everythingElse }
+        return arranged.filter(\.isShown) + byName.map { ($0, false) }
     }
 
     /// The ids of the Reward categories in `listed`, shown and hidden, each in ``arranged(_:)`` order.
