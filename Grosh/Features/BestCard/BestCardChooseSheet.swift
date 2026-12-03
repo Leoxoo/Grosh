@@ -3,9 +3,10 @@ import SwiftUI
 /// Best Card's Customize → Choose Reward Categories: every Reward category, the checked ones, whose tiles show, on top
 /// in the tiles' order and the rest by name (``BestCardLayout/choices(_:)``), with a search field so a long list
 /// needn't be scrolled. Search finds one by its name or by the name of one of the user's categories counting as it, as
-/// Best Card's own search does. Tapping one shows its tile, after the others, or hides it at once, but its row stays
-/// where it was until the sheet opens again, so a row tapped by mistake is still under the finger to tap back. The
-/// tiles' order is Reorder Reward Categories' (``BestCardReorderSheet``).
+/// Best Card's own search does. Tapping one checks it, to show its tile after the others, or unchecks it, to hide it,
+/// once the sheet has closed (``BestCardView``); its row stays where it was until the sheet opens again, so a row
+/// tapped by mistake is still under the finger to tap back. The tiles' order is Reorder Reward Categories'
+/// (``BestCardReorderSheet``).
 struct BestCardChooseSheet: View {
     @Binding var layout: BestCardLayout
     /// Every Reward category in list order, the user's own included.

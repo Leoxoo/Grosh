@@ -60,11 +60,13 @@ struct BestCardView: View {
                 }
             }
             .sheet(item: $customizing) { sheet in
-                switch sheet {
-                case .choose:
-                    BestCardChooseSheet(layout: layout, listed: $bestCard, categoryNames: categoryNames)
-                case .reorder:
-                    BestCardReorderSheet(layout: layout, listed: $bestCard)
+                BestCardCustomizing(layout: layout) { layout in
+                    switch sheet {
+                    case .choose:
+                        BestCardChooseSheet(layout: layout, listed: $bestCard, categoryNames: categoryNames)
+                    case .reorder:
+                        BestCardReorderSheet(layout: layout, listed: $bestCard)
+                    }
                 }
             }
             .navigationDestination(for: RewardCategory.self) { reward in
@@ -78,14 +80,19 @@ struct BestCardView: View {
         if shown.isEmpty {
             ContentUnavailableView.search(text: query)
         } else {
-            LazyVGrid(columns: gridColumns, spacing: 10) {
-                ForEach(shown) { reward in
-                    NavigationLink(value: reward) {
-                        BestCardTileView(tile: bestCard.tile(for: reward), columns: columns)
+            // One glass for all the rate badges. As a sheet starts to close, iOS updates each glass behind it twice in
+            // a frame and logs "glassEffect() tried to update multiple times per frame" for each: apart, a Done tapped
+            // soon after a Customize sheet opened or changed logged it once per badge.
+            GlassEffectContainer {
+                LazyVGrid(columns: gridColumns, spacing: 10) {
+                    ForEach(shown) { reward in
+                        NavigationLink(value: reward) {
+                            BestCardTileView(tile: bestCard.tile(for: reward), columns: columns)
+                        }
+                        .buttonStyle(.plain)
+                        // Its label changes with the Card shown, so the UI tests find it by the Reward category.
+                        .accessibilityIdentifier("BestCard.tile.\(reward.id)")
                     }
-                    .buttonStyle(.plain)
-                    // Its label changes with the Card shown, so the UI tests find it by the Reward category.
-                    .accessibilityIdentifier("BestCard.tile.\(reward.id)")
                 }
             }
         }
@@ -120,19 +127,16 @@ struct BestCardView: View {
         .padding(.top, 40)
     }
 
-    /// The layout as the app keeps it in `UserDefaults` (``BestCardLayout/stored``), read and written as one.
-    private var layout: Binding<BestCardLayout> {
-        Binding(
-            get: { BestCardLayout.read(storedLayout, listed: $bestCard) },
-            set: { storedLayout = $0.stored }
-        )
+    /// The layout as the app keeps it in `UserDefaults` (``BestCardLayout/stored``).
+    private var layout: BestCardLayout {
+        BestCardLayout.read(storedLayout, listed: $bestCard)
     }
 
     /// The tiles shown: the user's chosen ones, or while searching, every Reward category the search finds, in the
     /// user's order.
     private var rewards: [RewardCategory] {
         let listed = $bestCard
-        let layout = layout.wrappedValue
+        let layout = layout
         let text = query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return layout.shown(listed) }
         return BestCardSearch.matches(text, in: layout.arranged(listed).map(\.reward), categoryNames: categoryNames)
@@ -155,6 +159,31 @@ struct BestCardView: View {
             RewardCategories.map(of: categories, own: own).map { ($0.reward.id, $0.categories.map(\.name)) },
             uniquingKeysWith: { first, _ in first }
         )
+    }
+}
+
+/// The layout a Customize sheet changes as `content` (``BestCardChooseSheet``, ``BestCardReorderSheet``), kept once
+/// the sheet has gone, so the tiles change then. It is the sheet's own state, not ``BestCardView``'s, so a tap in the
+/// sheet doesn't redraw every tile behind it.
+private struct BestCardCustomizing<Content: View>: View {
+    @ViewBuilder let content: (Binding<BestCardLayout>) -> Content
+
+    @State private var layout: BestCardLayout
+    /// The layout as the sheet opened, kept again only if the sheet changed it.
+    private let opened: BestCardLayout
+    @AppStorage(AppSettings.bestCardLayout) private var storedLayout
+
+    init(layout: BestCardLayout, @ViewBuilder content: @escaping (Binding<BestCardLayout>) -> Content) {
+        self.content = content
+        _layout = State(initialValue: layout)
+        opened = layout
+    }
+
+    var body: some View {
+        content($layout)
+            .onDisappear {
+                if layout != opened { storedLayout = layout.stored }
+            }
     }
 }
 
