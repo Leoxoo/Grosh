@@ -47,8 +47,8 @@ Each step is an activity in the test report. Every screen gets 10 seconds to app
 | `Debts & Loans → open` | Account → Debts & Loans. |
 | `Recently Deleted → open` | Account → Recently Deleted. |
 | `Home → add an Expense` | The + on Home: Expense, 42 on the Keypad, the category Products (found with the category search), the Card Debit when the suggested wallet needs a Card, a note holding the time, then Save. |
-| `Transactions → see the new Expense` | Opens the Transactions tab and waits for the row with that note. |
-| `Search → find a payee` | Opens the Transactions tab's search, searches for "Sam" and waits for a "Dinner with Sam". It comes last, so its keyboard stays up and nothing after it taps a tab. |
+| `Search → find the new Expense` | Opens the Transactions tab's search, searches for that note and waits for its row. Found by search, not by swiping the list: XCTest reads every element on each swipe and logs so much in Grosh's process that the system quarantines its log, which fails the log check. |
+| `Search → find a payee` | Deletes the note from the search, searches for "Sam" and waits for a "Dinner with Sam". The searches come last, so their keyboard stays up and nothing after them taps a tab. |
 
 `testBestCard`, beside the walk, launches on the same store and works the Best Card tab. Its Cards have no rewards, so every tile shows 0%.
 

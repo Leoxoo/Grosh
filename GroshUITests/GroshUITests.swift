@@ -140,21 +140,22 @@ final class GroshUITests: XCTestCase {
             save.tap()
             walk.expectGone(sheet, "The Add Transaction sheet")
         }
-        walk.step("Transactions → see the new Expense") {
-            walk.openTab("Transactions")
-            let row = walk.element(containing: note)
-            walk.reveal(row, in: app.collectionViews.firstMatch)
-            walk.expect(row, "the new Expense in the transaction list")
-        }
-        // The search comes last. Its keyboard does not reliably go away, and it covers the tab bar, so nothing
-        // after it can tap a tab.
-        walk.step("Search → find a payee") {
+        // The searches come last. Their keyboard does not reliably go away, and it covers the tab bar, so nothing
+        // after them can tap a tab.
+        walk.step("Search → find the new Expense") {
+            // Found by its note rather than by swiping the 16k store's list to it: each swipe has XCTest read the
+            // list's every element, and that logs so much in Grosh's process that the system quarantines its log.
             walk.openTab("Transactions")
             app.navigationBars["Transactions"].buttons["Search"].tap()
             let field = app.searchFields.firstMatch
             walk.expect(field, "the search field")
             field.tap()
-            field.typeText("Sam")
+            field.typeText(note)
+            walk.expect(walk.element(containing: note), "the new Expense")
+        }
+        walk.step("Search → find a payee") {
+            let field = app.searchFields.firstMatch
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: note.count) + "Sam")
             walk.expect(walk.element(containing: "Dinner with Sam"), "a dinner with Sam")
         }
     }
