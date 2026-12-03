@@ -63,7 +63,9 @@ extension Wallet {
 /// ``NotDeletedTransactions`` keeps them.
 nonisolated struct WalletBalances {
     /// Keyed by each wallet's `persistentModelID`, not by the wallet object: balances read from the saved totals hold no
-    /// wallet, so the wallets a screen fetches afterwards may be new objects, at new addresses (``read(asOf:in:)``).
+    /// wallet, so the wallets a screen fetches afterwards may be new objects, at new addresses (``read(asOf:in:)``). A
+    /// wallet not saved yet has a temporary one, which its save replaces, so balances are read again after every save
+    /// (``SavedWalletBalances``) rather than kept across one.
     private let centsByWallet: [PersistentIdentifier: Int]
 
     /// The balances on `today` of the wallets `transactions` belong to, from every transaction outside Recently

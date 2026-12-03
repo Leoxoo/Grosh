@@ -104,6 +104,24 @@ struct SavedBalanceTests {
         #expect(wallets.map { balances.balance(of: $0).cents } == [7_450_38, 36_240_44])
     }
 
+    /// A wallet not saved yet is keyed by a temporary `persistentModelID`, which its save replaces: its balance is
+    /// found while it is unsaved, and in balances counted again after its save, as ``SavedWalletBalances`` does.
+    @Test func aWalletNotSavedYetHasItsBalanceBeforeAndAfterItsSave() throws {
+        let cash = context.addWallet("Cash")
+        record(25_50, on: day(2026, 9, 8), in: cash)
+        let unsaved = cash.persistentModelID
+
+        let before = WalletBalances(try context.fetch(Transaction.notDeleted), asOf: today)
+        #expect(before.balance(of: cash) == Money(cents: 25_50))
+        try context.save()
+        let after = WalletBalances(try context.fetch(Transaction.notDeleted), asOf: today)
+
+        #expect(cash.persistentModelID != unsaved)
+        #expect(after.balance(of: cash) == Money(cents: 25_50))
+        // Balances counted before the save keep the temporary key, which is why they are read again after every save.
+        #expect(before.balance(of: cash) == Money(cents: 0))
+    }
+
     @Test func whenTheSavedTotalsCantBeReadTheBalancesAreCountedFromEveryTransaction() throws {
         // A refusal, so the failure this test causes on purpose is logged as info rather than failing the log check.
         struct Unreadable: RuleRefusal {}
