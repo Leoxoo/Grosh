@@ -1,5 +1,7 @@
 """Offline tests for review.py: python3 -m unittest discover -s tools/rewards-catalog"""
 
+from __future__ import annotations
+
 import copy
 import json
 import tempfile

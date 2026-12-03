@@ -149,29 +149,39 @@ enum WalletMonthTotals {
         }
     }
 
-    /// One wallet-month, keyed by the wallet's identity in its context, as ``WalletBalances`` keys its wallets.
+    /// One wallet-month, keyed by the wallet's `persistentModelID`, as ``WalletBalances`` keys its wallets. Not by the
+    /// wallet object: nothing holds the wallets a read of the totals reaches, so the context may let them go and give
+    /// the screen that then fetches its wallets new objects, at new addresses (or at the address of another wallet).
     struct WalletMonth: Hashable {
-        let wallet: ObjectIdentifier
+        let wallet: PersistentIdentifier
         let month: CalendarMonth
 
         init(_ wallet: Wallet, _ month: CalendarMonth) {
-            self.wallet = ObjectIdentifier(wallet)
+            self.wallet = wallet.persistentModelID
             self.month = month
         }
     }
 
     /// The net of each wallet-month, counted from every transaction in `context` outside Recently Deleted, its unsaved
     /// changes included: what the saved totals should hold, and the wallets they belong to. One pass over every
-    /// transaction.
+    /// transaction, keyed by the wallet objects it holds while it counts, and keyed by `persistentModelID` once per
+    /// wallet-month at the end.
     private static func fullCount(
         in context: ModelContext
-    ) throws -> (nets: [WalletMonth: Int], wallets: [ObjectIdentifier: Wallet]) {
-        var nets: [WalletMonth: Int] = [:]
-        var wallets: [ObjectIdentifier: Wallet] = [:]
+    ) throws -> (nets: [WalletMonth: Int], wallets: [PersistentIdentifier: Wallet]) {
+        var counted: [ObjectIdentifier: (wallet: Wallet, nets: [CalendarMonth: Int])] = [:]
         for transaction in try context.fetch(Transaction.notDeleted) where !transaction.isDeleted {
             guard let wallet = transaction.wallet, !wallet.isDeleted else { continue }
-            nets[WalletMonth(wallet, CalendarMonth(transaction.day)), default: 0] += transaction.netCents
-            wallets[ObjectIdentifier(wallet)] = wallet
+            counted[ObjectIdentifier(wallet), default: (wallet, [:])].nets[CalendarMonth(transaction.day), default: 0] +=
+                transaction.netCents
+        }
+        var nets: [WalletMonth: Int] = [:]
+        var wallets: [PersistentIdentifier: Wallet] = [:]
+        for (wallet, months) in counted.values {
+            wallets[wallet.persistentModelID] = wallet
+            for (month, netCents) in months {
+                nets[WalletMonth(wallet, month)] = netCents
+            }
         }
         return (nets, wallets)
     }
@@ -195,7 +205,7 @@ enum WalletMonthTotals {
         for total in try context.fetch(FetchDescriptor<WalletMonthTotal>()) where !total.isDeleted {
             guard let wallet = total.wallet, !wallet.isDeleted else { continue }
             saved[WalletMonth(wallet, total.month), default: 0] += total.netCents
-            wallets[ObjectIdentifier(wallet)] = wallet
+            wallets[wallet.persistentModelID] = wallet
         }
         var dirty: Set<WalletMonth> = []
         for mark in try context.fetch(FetchDescriptor<DirtyWalletMonth>()) where !mark.isDeleted {

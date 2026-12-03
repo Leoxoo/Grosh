@@ -22,6 +22,8 @@ A person also sets options on a whole card, saved in card-options.json (committe
 what each bonus covering it adds over the base, not only the best single rate (CARD_OPTIONS).
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import sys

@@ -125,6 +125,37 @@ struct ConditionalRateTests {
         #expect(january.map(\.effectiveRate) == [5, 5, 3, 3, 1])
     }
 
+    /// A Bonus's stated rate already holds the Base rate, so one Bonus alone is shown as itself, not as Base plus what it
+    /// adds: Drugstores is 3%, not 1% + 2%.
+    @Test func aSingleBonusIsNotShownAddedUp() throws {
+        let (card, catalog) = try linked(Self.flex())
+        let drugstores = try #require(earning(card, catalog, "drugstores"))
+        #expect(drugstores.effectiveRate == 3)
+        #expect(!drugstores.isAddedUp)
+        #expect(drugstores.parts.map(\.adds) == [3])
+        #expect(drugstores.parts.first?.rate.reward.id == "drugstores")
+        let groceries = try #require(earning(card, catalog, "groceries"))
+        #expect(groceries.parts.map(\.adds) == [5])
+        #expect(CardRateText.breakdown(of: groceries) == "Oct–Dec quarter")
+    }
+
+    /// One Bonus alone is in points when it is stated in points, even where the Base rate is a percent: Dining is 3×,
+    /// not a percent because the 1% Base it no longer adds to is one.
+    @Test func aSingleBonusInPointsIsShownInPoints() throws {
+        var card = Fixture.card("test-mixed-points", "Mixed Points", issuer: "Test Bank", kind: "points", rules: [
+            Fixture.rule(["everything-else"], 1), Fixture.rule(["dining"], 3, unit: "per-dollar"),
+        ])
+        card["bonusesStack"] = true
+        let catalog = try Fixture.catalog(cards: [card])
+        var draft = CardDraft.new(from: try #require(catalog.cards.first), in: catalog)
+        draft.payingWallet = store.checking
+        draft.pointValueCents = 0.5
+        let dining = try #require(earning(try Card.create(draft, in: store.context), catalog, "dining"))
+        #expect(dining.effectiveRate == 1.5)
+        #expect(dining.multiplier == 3)
+        #expect(dining.parts.map(\.adds) == [1.5])
+    }
+
     @Test func withoutAddingUpThePageShowsTheBestSingleRate() throws {
         let (card, catalog) = try linked(Self.flex(stacks: false))
         let dining = try #require(CardRewards(of: card, in: catalog).page(on: TestStore.today).earned.first)

@@ -20,6 +20,8 @@ Discover's calendar (2026-11-03) says each quarter in one sentence instead:
     Earn 5% Cashback Bonus at Restaurants, Entertainment and Utilities, now to December 31, 2026, on up to $1,500 in purchases when you activate.
 """
 
+from __future__ import annotations
+
 import re
 from dataclasses import dataclass
 

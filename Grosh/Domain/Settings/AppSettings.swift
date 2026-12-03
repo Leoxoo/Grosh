@@ -36,4 +36,7 @@ nonisolated enum AppSettings {
     /// Which Reward categories Best Card shows and in what order (``BestCardLayout/stored``); empty until the user
     /// customizes, when the starter tiles show.
     static let bestCardLayout = AppSetting(key: "bestCard.layout", defaultValue: "")
+
+    /// How many columns Best Card's tiles sit in: Customize → Layout. Three at first.
+    static let bestCardColumns = AppSetting(key: "bestCard.columns", defaultValue: BestCardColumns.three)
 }

@@ -289,7 +289,7 @@ _Avoid_: Flat rate, default rate
 A Rule that earns more than the Base rate on some purchases. A **Rotating bonus** covers categories the issuer changes each **Quarter** (a calendar quarter), usually after the cardholder activates it; a **Tier boost** is extra earned only by members of a relationship tier (Bank of America's Preferred Rewards).
 
 **Bonuses add up**:
-A Catalog card whose Bonuses are each on top of its Base rate, so a purchase two Bonuses cover earns the Base rate plus what each adds over it (Freedom Flex dining in a dining quarter: 1% + 4% + 2% = 7%). Off by default; a person turns it on for each card. Otherwise a purchase earns the best single rate.
+A Catalog card whose Bonuses are each on top of its Base rate, so a purchase two Bonuses cover earns the Base rate plus what each adds over it (Freedom Flex dining in a dining quarter: 1% + 4% + 2% = 7%). A purchase one Bonus covers earns that Bonus's own rate, which already holds the Base rate (Freedom Flex travel through Chase Travel: 5%, not 1% + 4%). Off by default; a person turns it on for each card. Otherwise a purchase earns the best single rate.
 _Avoid_: Stacking (fine in conversation, but not the switch's name)
 
 **Paid with**:
