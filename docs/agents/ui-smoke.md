@@ -56,7 +56,7 @@ Each step is an activity in the test report. Every screen gets 10 seconds to app
 | --- | --- |
 | `Launch` | As the walk's. Whichever of the two runs first makes today's store; the other finds it made. |
 | `Best Card → open` | The tab, set to Three Columns first in case a run that stopped half-way left one column, and the Dining and Groceries tiles; not Gas, which a run that stopped in the customize step may have left hidden. |
-| `Best Card → customize` | Searches Customize → Choose Reward Categories for Gas, as an unchecked row moves below the checked ones, unchecks it and waits for its tile to go, then checks it again and waits for it to come back. A checked tile goes after the other shown ones, so the first run moves Gas to the end and later runs leave it there. A Gas left unchecked by a run that stopped half-way is checked first. |
+| `Best Card → customize` | Searches Customize → Choose Reward Categories for Gas, as an unchecked row is listed below the checked ones, unchecks it and waits for its tile to go, then checks it again and waits for it to come back. A checked tile goes after the other shown ones, so the first run moves Gas to the end and later runs leave it there. A Gas left unchecked by a run that stopped half-way is checked first. |
 | `Best Card → reorder` | Opens Customize → Reorder Reward Categories and checks it lists Gas, a shown tile, and not Hotels, a hidden one. |
 | `Best Card → layout` | Picks One Column in Customize, then Three Columns again, waiting for the Dining tile each time. |
 | `Best Card → open a tile` | Taps Dining, waits for its screen, and goes back. |

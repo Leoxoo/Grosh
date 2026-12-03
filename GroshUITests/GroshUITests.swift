@@ -317,8 +317,8 @@ private final class Walk {
         app.descendants(matching: .any).matching(identifier: "BestCard.tile.\(id)").firstMatch
     }
 
-    /// Opens Best Card's Customize → Choose Reward Categories, searches it for Gas, whose row moves below the checked
-    /// ones when it is unchecked and may be off screen, hands `change` the Gas row, and closes it with Done.
+    /// Opens Best Card's Customize → Choose Reward Categories, searches it for Gas, whose row is below the checked ones
+    /// when it is unchecked and may be off screen, hands `change` the Gas row, and closes it with Done.
     func chooseRewardCategories(_ change: (XCUIElement) -> Void) {
         customizeMenu("Choose Reward Categories")
         let sheet = app.navigationBars["Choose Reward Categories"]

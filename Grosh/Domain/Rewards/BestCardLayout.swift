@@ -95,6 +95,16 @@ nonisolated struct BestCardLayout: Codable, Equatable, Sendable {
         return arranged.filter(\.isShown) + byName.map { ($0, false) }
     }
 
+    /// ``choices(_:)`` in the order of `opened`, their ids as Choose Reward Categories listed them when it opened, so a
+    /// row stays where it was when it is checked or unchecked and moves only when the sheet opens again. Any not in
+    /// `opened` come after, in ``choices(_:)`` order.
+    func choices(_ listed: [RewardCategory], inOrderOf opened: [String]) -> [(reward: RewardCategory, isShown: Bool)] {
+        let choices = choices(listed)
+        let byID = Dictionary(choices.map { ($0.reward.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let kept = Set(opened)
+        return opened.compactMap { byID[$0] } + choices.filter { !kept.contains($0.reward.id) }
+    }
+
     /// The ids of the Reward categories in `listed`, shown and hidden, each in ``arranged(_:)`` order.
     private func split(_ listed: [RewardCategory]) -> (shown: [String], hidden: [String]) {
         let arranged = arranged(listed)

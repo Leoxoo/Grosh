@@ -263,6 +263,19 @@ struct BestCardTests {
         #expect(Set(choices.map(\.reward.id)) == Set(listed.map(\.id)))
     }
 
+    @Test func aRowStaysWhereTheSheetOpenedItWhenItIsCheckedOrUnchecked() {
+        let listed = RewardCategory.listed(own: [own])
+        let starting = BestCardLayout.read("", listed: listed)
+        let opened = starting.choices(listed).map(\.reward.id)
+        let changed = starting.toggled("dining", in: listed).toggled("hotels", in: listed)
+        let rows = changed.choices(listed, inOrderOf: opened)
+        #expect(rows.map(\.reward.id) == opened)
+        #expect(rows.first { $0.reward.id == "dining" }?.isShown == false)
+        #expect(rows.first { $0.reward.id == "hotels" }?.isShown == true)
+        // Opened again, they move to their places.
+        #expect(changed.choices(listed).map(\.reward.id) != opened)
+    }
+
     @Test func eachColumnChoiceHasItsCount() {
         #expect(BestCardColumns.allCases.map(\.count) == [1, 2, 3])
         #expect(AppSettings.bestCardColumns.defaultValue == .three)
