@@ -73,7 +73,8 @@
     {"categories": ["airlines"], "selection": "fixed", "rate": 5},
     {"categories": ["everything-else"], "selection": "fixed", "rate": 3},
     {"categories": ["travel"], "selection": "fixed", "rate": 5, "optional": true},
-    {"categories": ["travel"], "selection": "fixed", "rate": 3, "optional": true}
+    {"categories": ["travel"], "selection": "fixed", "rate": 3, "optional": true},
+    {"categories": ["car-rentals"], "selection": "fixed", "rate": 5}
   ],
   "chase-sapphire-preferred": [
     {"categories": ["travel"], "selection": "fixed", "rate": 5, "requires": ["issuer-booking"]},
@@ -94,11 +95,12 @@
     {"categories": ["dining"], "selection": "fixed", "rate": 3},
     {"categories": ["travel"], "selection": "fixed", "rate": 3},
     {"categories": [], "merchants": ["Costco"], "selection": "fixed", "rate": 2},
-    {"categories": ["everything-else"], "selection": "fixed", "rate": 1}
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 1},
+    {"categories": ["gas"], "merchants": ["Costco"], "selection": "fixed", "rate": 5, "capAmount": 7000, "capPeriod": "year", "requires": []}
   ],
   "citi-double-cash": [
     {"categories": ["everything-else"], "selection": "fixed", "rate": 2},
-    {"categories": ["travel"], "selection": "fixed", "rate": 5, "requires": ["issuer-booking"], "or": [{"categories": ["hotels"]}]}
+    {"categories": ["travel", "hotels", "car-rentals"], "selection": "fixed", "rate": 5, "requires": ["issuer-booking"]}
   ],
   "citi-strata-premier": [
     {"categories": ["travel"], "selection": "fixed", "rate": 10, "requires": ["issuer-booking"], "or": [{"categories": ["hotels"]}]},
@@ -106,8 +108,7 @@
     {"categories": ["hotels"], "selection": "fixed", "rate": 3, "requires": []},
     {"categories": ["dining"], "selection": "fixed", "rate": 3},
     {"categories": ["groceries"], "selection": "fixed", "rate": 3},
-    {"categories": ["gas"], "selection": "fixed", "rate": 3},
-    {"categories": ["ev-charging"], "selection": "fixed", "rate": 3},
+    {"categories": ["gas", "ev-charging"], "selection": "fixed", "rate": 3, "or": [{"categories": ["ev-charging"]}]},
     {"categories": ["everything-else"], "selection": "fixed", "rate": 1}
   ],
   "discover-discover-it": [
@@ -116,7 +117,12 @@
   ],
   "goldman-sachs-apple-card": [
     {"categories": [], "selection": "fixed", "rate": 2, "paysWith": "Apple Pay"},
-    {"categories": ["everything-else"], "selection": "fixed", "rate": 1}
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 1},
+    {"categories": [], "merchants": ["ChargePoint"], "selection": "fixed", "rate": 3, "paysWith": "Apple Pay", "requires": []},
+    {"categories": [], "merchants": ["Exxon", "Mobil"], "selection": "fixed", "rate": 3, "paysWith": "Apple Pay", "requires": []},
+    {"categories": [], "merchants": ["Ace Hardware"], "selection": "fixed", "rate": 3, "paysWith": "Apple Pay", "requires": []},
+    {"categories": [], "merchants": ["Nike", "Uber", "Walgreens"], "selection": "fixed", "rate": 3, "paysWith": "Apple Pay", "requires": []},
+    {"categories": [], "merchants": ["Apple"], "selection": "fixed", "rate": 3, "requires": []}
   ],
   "u-s-bank-cash-plus": [
     {"categoriesAtLeast": ["utilities", "department-stores", "phone-internet", "entertainment", "fitness"], "selection": "choose", "rate": 5, "picks": 2, "capAmount": 2000, "capPeriod": "quarter"},
