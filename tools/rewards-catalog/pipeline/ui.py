@@ -21,6 +21,8 @@ What the page does:
     need it, or the ones you tick, with a live log, a progress bar and a Stop button; or "refresh
     rotating cards", both stages on only the cards with a rotating bonus, which ends by saying what
     each card's quarters need;
+  - runs the accuracy benchmark (bench/) with any model and settings, each run in a folder of its own under
+    cache/bench/, and compares the runs, card by card, against bench/expected.json;
   - shows every card's fetch and extraction status, and for one card: the rules found, what was
     rejected and why, any error, the page's rate lines, and a "try" that shows the model's raw reply;
   - reviews: every rule with its quote, source and warnings, to accept or reject (review.py), and
@@ -33,9 +35,11 @@ from __future__ import annotations
 
 import argparse
 import base64
+import importlib.util
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -56,6 +60,15 @@ import publish  # noqa: E402
 import review  # noqa: E402
 
 PAGE = Path(__file__).with_name("ui.html")
+BENCH = Path(__file__).parent.parent / "bench"
+_score_spec = importlib.util.spec_from_file_location("bench_score", BENCH / "score.py")
+bench_score = importlib.util.module_from_spec(_score_spec)
+_score_spec.loader.exec_module(bench_score)
+SAVED_RUN = "saved"  # the benchmark's name for cache/candidates: the results the Cards tab and the review use
+# The settings a benchmark run records (never the key), and those the Benchmark tab may set for one run.
+RUN_SETTINGS = ("baseUrl", "model", "chunkChars", "followUps", "maxTokens", "timeoutSeconds", "responseMode", "tokenField",
+                "temperature", "extraBody", "promptSuffix")
+RUN_OVERRIDES = ("model", "chunkChars", "followUps", "maxTokens", "responseMode", "temperature", "extraBody", "promptSuffix")
 DEFAULT_PORT = 8765
 LOG_LIMIT = 2000
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
@@ -74,6 +87,12 @@ class Paths:
     extra_categories: Path = extract.EXTRA_CATEGORIES  # committed: the catalog categories a person added on this page
     catalog: Path = publish.OUT  # committed, in Grosh/Resources: the accepted rules, as the app reads and bundles them
     bank_colors: Path = colors.BANK_COLORS  # committed, written by hand: each bank's Bank color
+    expected: Path = BENCH / "expected.json"  # committed, written by hand: the benchmark cards' rules
+
+    @property
+    def bench_runs(self) -> Path:
+        """One folder per benchmark run: its run.json and its candidates, apart from the ones the review uses."""
+        return self.cache / "bench"
 
     @property
     def candidates(self) -> Path:
@@ -269,6 +288,7 @@ class App:
         self._job_lock = threading.Lock()
         self._saved_file: tuple = (None, {})
         self._thread: threading.Thread | None = None
+        self._bench_run: str | None = None  # the benchmark run the current job writes, if it is one
 
     # --- reading the files -------------------------------------------------------------
 
@@ -879,8 +899,10 @@ class App:
                          date.today().isoformat(), after_each=after, before_each=before, should_stop=job.stop.is_set,
                          render=render, full_read=full_read)
 
-    def _extract_rules(self, job: Job, chosen: list[dict], force: bool) -> None:
-        settings = self.settings()
+    def _extract_rules(
+        self, job: Job, chosen: list[dict], force: bool, settings: dict | None = None, candidates: Path | None = None,
+    ) -> None:
+        settings = settings or self.settings()
         client = self.client(settings)
         cards = self.cards()
         state = fetch.read_json(self.paths.state, {})
@@ -907,7 +929,7 @@ class App:
         manual = extract.load_manual(cards, self.paths.manual)
         extract.process_cards(
             chosen, state=state, manual=manual, client=client, chunk_chars=settings["chunkChars"], force=force,
-            cache=self.paths.cache, candidates=self.paths.candidates, emit=emit,
+            cache=self.paths.cache, candidates=candidates or self.paths.candidates, emit=emit,
             ensure_server=lambda: extract.check_server(client), progress=progress, should_stop=job.stop.is_set,
             follow_up=settings["followUps"],
         )
@@ -975,6 +997,158 @@ class App:
                 job.log(f"  {name}: no quarter rules: its page names no quarter ahead")
         job.log(f"Quarter rules waiting for review on: {', '.join(waiting)}." if waiting else "No quarter rules are waiting for review.")
 
+    # --- the benchmark ---------------------------------------------------------------------------
+
+    def _expected(self) -> dict:
+        try:
+            return bench_score.load_expected(self.paths.expected)
+        except (OSError, ValueError) as problem:
+            raise Problem(f"Can't read {self.paths.expected.name}: {problem}") from problem
+
+    def _bench_folder(self, run_id: str) -> Path:
+        if run_id == SAVED_RUN:
+            return self.paths.candidates
+        folder = self.paths.bench_runs / run_id
+        if not re.fullmatch(r"[\w-]+", run_id) or not (folder / "run.json").exists():
+            raise Problem(f"No benchmark run {run_id!r}", 404)
+        return folder
+
+    def _run_meta(self, folder: Path) -> dict | None:
+        meta = fetch.read_json(folder / "run.json", None)
+        if not isinstance(meta, dict):
+            return None
+        if meta.get("state") == "running":
+            ours = self.job and self._bench_run == meta.get("id")
+            # Its job may have just ended, a moment before run.json says so; with no job, the page's server stopped while it ran.
+            meta["state"] = self.job.state if ours else "interrupted"
+        return meta
+
+    def _sources(self) -> list[dict]:
+        """Where a run's settings can start from: the current ones or a saved profile, each as the page may see it."""
+        sources = [{"name": "", "label": "Current settings", "settings": public_settings(self.settings())}]
+        for name, saved in sorted(self._profiles().items()):
+            try:
+                sources.append({"name": name, "label": name, "settings": public_settings(clean_settings(saved, default_settings()))})
+            except ValueError:
+                continue
+        return sources
+
+    def bench_overview(self) -> dict:
+        """The benchmark cards, and every run scored: the saved results first, then the runs, newest first."""
+        expected, cards = self._expected(), {card["id"]: card for card in self.cards()}
+        state, manual = fetch.read_json(self.paths.state, {}), fetch.read_json(self.paths.manual, {})
+        rows = []
+        for card_id, wanted in expected.items():
+            card = cards.get(card_id, {"id": card_id, "name": card_id, "issuer": ""})
+            rows.append({
+                "id": card_id, "name": card["name"], "issuer": card["issuer"], "handEntered": card_id in manual,
+                "expected": sum(1 for want in wanted if not want.get("optional")), "optional": sum(1 for want in wanted if want.get("optional")),
+                "hasPage": card_id in cards and extract.has_page(card, state, self.paths.cache),
+            })
+        saved_models = sorted({c.get("model") for c in (self.candidate(i) for i in expected) if c and c.get("model") and c.get("status") != "manual"})
+        runs = [{"id": SAVED_RUN, "label": "Saved results", "note": "what the Cards tab and the review use", "state": "done",
+                 "model": ", ".join(saved_models) or None, "score": bench_score.score(self.paths.candidates, expected)}]
+        metas = [meta for meta in (self._run_meta(f) for f in self.paths.bench_runs.glob("*")) if meta] if self.paths.bench_runs.exists() else []
+        for meta in sorted(metas, key=lambda m: m.get("startedAt", ""), reverse=True):
+            runs.append({**meta, "score": bench_score.score(self.paths.bench_runs / meta["id"], expected)})
+        return {"cards": rows, "runs": runs, "sources": self._sources(), "promptVersion": extract.PROMPT_VERSION}
+
+    def bench_card(self, run_id: str, card_id: str) -> dict:
+        """One card in one run: its expected rules and whether each was found, and the model's rules and whether each is right."""
+        expected = self._expected()
+        if card_id not in expected:
+            raise Problem(f"{card_id!r} isn't a benchmark card", 404)
+        folder = self._bench_folder(run_id)
+        candidate = fetch.read_json(folder / f"{card_id}.json", None)
+        card = next((c for c in self.cards() if c["id"] == card_id), {"id": card_id, "name": card_id, "issuer": ""})
+        result = {"card": card, "run": self._run_meta(folder) if run_id != SAVED_RUN else {"id": SAVED_RUN, "label": "Saved results"},
+                  "candidate": None, "expected": [{"rule": want, "found": False} for want in expected[card_id]], "rules": []}
+        if candidate:
+            result.update(bench_score.compare(expected[card_id], candidate))
+            result["candidate"] = {key: candidate.get(key) for key in ("status", "model", "promptVersion", "stats", "warnings", "errors", "followUps")}
+            result["rejected"] = candidate.get("rejected", [])
+        return result
+
+    def delete_bench_run(self, run_id: str) -> dict:
+        if run_id == SAVED_RUN:
+            raise Problem("The saved results are the review's: they can't be deleted here")
+        folder = self._bench_folder(run_id)
+        if self.job and self.job.state == "running" and self._bench_run == run_id:
+            raise Problem("That run is still going: stop it first.", 409)
+        shutil.rmtree(folder)
+        return {"deleted": run_id}
+
+    def _bench_settings(self, body: dict) -> dict:
+        """The settings for one run: a saved profile's or the current ones, with the run's own changes. Nothing is saved."""
+        name = body.get("profile") or ""
+        if name:
+            profiles = self._profiles()
+            if name not in profiles:
+                raise Problem(f"No profile {name!r}", 404)
+            try:
+                base = clean_settings(profiles[name], default_settings())
+            except ValueError as problem:
+                raise Problem(f"That profile is no longer valid: {problem}") from problem
+        else:
+            base = self.settings()
+        changes = {key: body[key] for key in RUN_OVERRIDES if key in body}
+        if "followUps" in changes and not isinstance(changes["followUps"], bool):
+            raise Problem("followUps must be true or false")
+        try:
+            return {**clean_settings(changes, base), **({"followUps": changes["followUps"]} if "followUps" in changes else {})}
+        except ValueError as problem:
+            raise Problem(str(problem)) from problem
+
+    def start_bench(self, body: dict) -> dict:
+        """Extract the benchmark cards again into a folder of their own, with the settings given, and score them. The
+        saved results and the review aren't touched, so any model can be tried."""
+        expected = self._expected()
+        ids = body.get("ids") or list(expected)
+        if not isinstance(ids, list) or any(card_id not in expected for card_id in ids):
+            raise Problem("Only benchmark cards can be run")
+        settings = self._bench_settings(body)
+        label = body.get("label") or ""
+        if not isinstance(label, str) or len(label) > 80 or not label.isprintable():
+            raise Problem("A run's name is up to 80 plain characters")
+        state, manual = fetch.read_json(self.paths.state, {}), fetch.read_json(self.paths.manual, {})
+        wanted = set(ids)
+        cards = [card for card in self.cards() if card["id"] in wanted and card["id"] not in manual]
+        ready = [card for card in cards if extract.has_page(card, state, self.paths.cache)]
+        if not ready:
+            raise Problem("None of these cards has a saved page here: fetch them on the Catalog tab first.")
+        with self._job_lock:
+            if self.job and self.job.state == "running":
+                raise Problem("A job is already running. Stop it or wait for it to finish.", 409)
+            stamp = time.strftime("%Y-%m-%dT%H-%M-%S")
+            run_id = f"{stamp}-{re.sub(r'[^A-Za-z0-9]+', '-', settings['model']).strip('-')[:40]}"
+            folder = self.paths.bench_runs / run_id
+            folder.mkdir(parents=True, exist_ok=False)
+            fetch.write_json(folder / "run.json", {
+                "id": run_id, "label": label.strip(), "startedAt": time.strftime("%Y-%m-%dT%H:%M:%S"), "state": "running",
+                "model": settings["model"], "promptVersion": extract.PROMPT_VERSION,
+                "settings": {key: settings[key] for key in RUN_SETTINGS}, "profile": body.get("profile") or None,
+                "cards": [card["id"] for card in ready], "skipped": sorted(wanted - {card["id"] for card in ready}),
+            })
+            job = Job("bench", f"Benchmark: {label.strip() or settings['model']} on {len(ready)} card(s)", len(ready))
+            self.job, self._bench_run = job, run_id
+            self._thread = threading.Thread(target=self._run_bench, args=(job, ready, settings, folder), daemon=True)
+            self._thread.start()
+        return {**job.snapshot(), "run": run_id}
+
+    def _run_bench(self, job: Job, chosen: list[dict], settings: dict, folder: Path) -> None:
+        def work() -> None:
+            self._extract_rules(job, chosen, True, settings, folder)
+            totals = bench_score.score(folder, self._expected())["totals"]
+            job.log(f"Score: recall {totals['recall']} ({totals['found']} of {totals['expected']}), precision {totals['precision']} "
+                    f"({totals['precise']} of {totals['accepted']}), {totals['calls']} calls, {totals['seconds']}s")
+
+        try:
+            self._guarded(job, work)
+        finally:
+            meta = fetch.read_json(folder / "run.json", {})
+            fetch.write_json(folder / "run.json", {**meta, "state": job.state, "finishedAt": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                                                   **({"error": job.error} if job.error else {})})
+
     # --- routing --------------------------------------------------------------------------------
 
     def handle(self, method: str, path: str, query: dict, body: dict) -> tuple[int, dict]:
@@ -1004,6 +1178,10 @@ class App:
                 return {"job": self.job.snapshot(since) if self.job else None}
             if match := re.fullmatch(r"/api/card/([\w.-]+)", path):
                 return self.card_detail(match.group(1))
+            if path == "/api/bench":
+                return self.bench_overview()
+            if match := re.fullmatch(r"/api/bench/([\w-]+)/([\w.-]+)", path):
+                return self.bench_card(match.group(1), match.group(2))
         elif method == "POST":
             if path == "/api/settings":
                 return self.save_settings(body)
@@ -1029,6 +1207,10 @@ class App:
                 return self.start_job(body)
             if path == "/api/job/stop":
                 return self.stop_job()
+            if path == "/api/bench":
+                return self.start_bench(body)
+            if match := re.fullmatch(r"/api/bench/([\w-]+)/delete", path):
+                return self.delete_bench_run(match.group(1))
             if match := re.fullmatch(r"/api/card/([\w.-]+)/try", path):
                 return self.try_card(match.group(1))
             if match := re.fullmatch(r"/api/card/([\w.-]+)/recheck", path):

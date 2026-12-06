@@ -59,7 +59,8 @@ class AppCase(unittest.TestCase):
         self.paths = ui.Paths(seed=root / "seed.json", state=root / "state.json", cache=root / "cache", manual=root / "manual.json",
                               decisions=root / "review-decisions.json", options=root / "card-options.json",
                               catalog=root / "rewards-catalog.json", url_overrides=root / "url-overrides.json",
-                              extra_categories=root / "extra-categories.json", bank_colors=root / "bank-colors.json")
+                              extra_categories=root / "extra-categories.json", bank_colors=root / "bank-colors.json",
+                              expected=root / "expected.json")
         self.cards = [card("bank-a", "Savor Rewards"), card("bank-b", "Other Card"), card("zed-c", "Zed Card", "Zed")]
         self.paths.seed.write_text(json.dumps({"cards": self.cards}))
         self.state: dict = {}
@@ -1108,6 +1109,74 @@ class ServerTests(AppCase):
         page = ui.PAGE.read_text()
         self.assertNotIn("innerHTML", page)
         self.assertNotIn("document.write", page)
+
+
+class BenchTests(AppCase):
+    """The Benchmark tab: runs go to folders of their own and are scored against expected.json."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.paths.expected.write_text(json.dumps({
+            "bank-a": [{"categories": ["dining"], "selection": "fixed", "rate": 3},
+                       {"categories": ["everything-else"], "selection": "fixed", "rate": 1}],
+            "bank-b": [{"categories": ["dining"], "selection": "fixed", "rate": 2}],
+        }))
+        self.give_page("bank-a")
+
+    def test_a_run_has_its_own_folder_and_leaves_the_saved_results_alone(self):
+        self.app.save_settings({"apiKey": "secret-key"})
+        job = self.app.start_bench({"model": "other-model", "chunkChars": 2000, "followUps": False, "label": "try other"})
+        self.assertEqual(self.wait()["state"], "done")
+        folder = self.paths.bench_runs / job["run"]
+        self.assertTrue((folder / "bank-a.json").exists())
+        self.assertFalse((self.paths.candidates / "bank-a.json").exists())
+        meta = json.loads((folder / "run.json").read_text())
+        self.assertEqual((meta["state"], meta["model"], meta["label"], meta["skipped"]), ("done", "other-model", "try other", ["bank-b"]))
+        self.assertEqual((meta["settings"]["chunkChars"], meta["settings"]["followUps"]), (2000, False))
+        self.assertNotIn("secret-key", (folder / "run.json").read_text())
+        self.assertEqual(self.app.lm_urlopen.asked[0]["model"], "other-model")
+        self.assertEqual(self.app.settings()["model"], ui.default_settings()["model"])  # the run's settings aren't saved
+
+        saved, run = self.app.bench_overview()["runs"]
+        self.assertEqual(saved["id"], ui.SAVED_RUN)
+        self.assertEqual(saved["score"]["totals"]["cards"], 0)
+        self.assertEqual((run["id"], run["score"]["totals"]["found"], run["score"]["totals"]["expected"]), (job["run"], 1, 2))
+        self.assertIn("Score: recall 0.5", "\n".join(line["text"] for line in self.app.job.snapshot()["log"]))
+
+        detail = self.app.bench_card(job["run"], "bank-a")
+        self.assertEqual([e["found"] for e in detail["expected"]], [True, False])
+        self.assertEqual([r["right"] for r in detail["rules"]], [True])
+
+    def test_a_run_can_start_from_a_profile(self):
+        self.app.save_settings({"model": "other-model"})
+        self.app.change_profile({"action": "save", "name": "other"})
+        self.app.save_settings({"model": "good-model"})
+        job = self.app.start_bench({"profile": "other"})
+        self.wait()
+        self.assertEqual(self.app.lm_urlopen.asked[0]["model"], "other-model")
+        self.assertEqual([s["name"] for s in self.app.bench_overview()["sources"]], ["", "other"])
+        self.assertEqual(json.loads((self.paths.bench_runs / job["run"] / "run.json").read_text())["profile"], "other")
+
+    def test_refuses_what_it_cant_run(self):
+        for body, words in [({"ids": ["zed-c"]}, "Only benchmark cards"), ({"ids": ["bank-b"]}, "saved page"),
+                            ({"profile": "nope"}, "No profile"), ({"followUps": "yes"}, "true or false"),
+                            ({"chunkChars": 5}, "chunkChars")]:
+            status, reply = self.app.handle("POST", "/api/bench", {}, body)
+            self.assertEqual(status in (400, 404), True, body)
+            self.assertIn(words, reply["error"])
+
+    def test_a_run_can_be_deleted_but_not_the_saved_results(self):
+        job = self.app.start_bench({})
+        self.wait()
+        self.assertEqual(self.app.handle("POST", f"/api/bench/{ui.SAVED_RUN}/delete", {}, {})[0], 400)
+        self.assertEqual(self.app.handle("POST", f"/api/bench/{job['run']}/delete", {}, {})[0], 200)
+        self.assertEqual(len(self.app.bench_overview()["runs"]), 1)
+        self.assertEqual(self.app.handle("GET", "/api/bench/../x", {}, {})[0], 404)
+
+    def test_a_run_whose_server_stopped_shows_as_interrupted(self):
+        folder = self.paths.bench_runs / "2026-12-01T10-00-00-m"
+        fetch.write_json(folder / "run.json", {"id": folder.name, "state": "running", "startedAt": "2026-12-01T10:00:00", "model": "m"})
+        self.assertEqual(self.app.bench_overview()["runs"][1]["state"], "interrupted")
 
 
 if __name__ == "__main__":

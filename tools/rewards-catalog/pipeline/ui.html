@@ -93,17 +93,28 @@
   pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow: auto; font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; margin: 6px 0; }
   details > summary { cursor: pointer; color: var(--muted); }
   a { color: var(--info); }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { border-radius: 999px; }
+  .tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .score { font-size: 16px; font-weight: 700; } .score small { font-size: 12px; font-weight: 400; color: var(--muted); }
+  td.cell { cursor: pointer; white-space: nowrap; } td.cell:hover { background: var(--info-bg); }
+  #benchRows tr { cursor: default; } #benchRows tr:hover { background: none; }
+  .verdict { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); }
   @media (max-width: 640px) { header, main { padding-left: 14px; padding-right: 14px; } }
 </style>
 </head>
 <body>
 <header>
   <h1>Rewards catalog<small>Fetch issuer pages, extract reward rules with a model, then review them</small></h1>
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-tab-button="catalog" aria-selected="true">Catalog</button>
+    <button type="button" role="tab" data-tab-button="bench" aria-selected="false">Benchmark</button>
+  </nav>
   <span id="server" class="pill">checking the model server…</span>
 </header>
 
 <main>
-  <section class="panel" aria-labelledby="model-h">
+  <section class="panel" data-tab="catalog" aria-labelledby="model-h">
     <h2 id="model-h">Model</h2>
     <div class="row" style="margin-bottom: 12px">
       <label>Saved profile
@@ -181,7 +192,7 @@
     </details>
   </section>
 
-  <section class="panel" aria-labelledby="run-h">
+  <section class="panel" data-tab="catalog" aria-labelledby="run-h">
     <h2 id="run-h">Run</h2>
     <div class="groups">
       <div class="group"><span class="name">Fetch pages</span>
@@ -215,6 +226,41 @@
     <div id="reviewSummary" class="small muted" style="margin-top: 4px"></div>
   </section>
 
+  <section class="panel" data-tab="bench" hidden aria-labelledby="benchrun-h">
+    <h2 id="benchrun-h">Run the benchmark</h2>
+    <p class="small muted" style="margin-top: 0">Extracts the benchmark cards again with these settings, into a folder of their own (<span class="mono">cache/bench/</span>), and scores them against <span class="mono">bench/expected.json</span>. The saved results, the review and the saved settings aren't touched, so any model can be tried.</p>
+    <div class="row">
+      <label>Start from<select id="benchSource"></select></label>
+      <label style="flex: 1 1 260px">Model (pick one or type its id)
+        <input type="text" id="benchModel" list="models" spellcheck="false" autocomplete="off"></label>
+      <label>Page text per request<input type="number" id="benchChunk" min="1000" max="60000" step="500" style="width: 9em"></label>
+      <label>Follow-ups<select id="benchFollowUps"><option value="true">on</option><option value="false">off</option></select></label>
+      <label>Reply limit (tokens)<input type="number" id="benchMaxTokens" min="200" max="32000" step="100" style="width: 8em"></label>
+    </div>
+    <div class="row" style="margin-top: 8px">
+      <label>Ask for the reply's shape by
+        <select id="benchResponseMode">
+          <option value="json_schema">sending the schema</option>
+          <option value="tool">calling a function</option>
+          <option value="json_object">asking for a JSON object</option>
+          <option value="prompt">describing it in the prompt only</option>
+        </select></label>
+      <label>Temperature (empty to leave out)<input type="number" id="benchTemperature" min="0" max="2" step="0.1" style="width: 8em"></label>
+      <label style="flex: 1 1 240px">Extra request fields (JSON)
+        <input type="text" id="benchExtra" spellcheck="false" autocomplete="off" placeholder='{"reasoning_effort": "none"}'></label>
+      <label style="flex: 1 1 180px">Added to every prompt
+        <input type="text" id="benchSuffix" spellcheck="false" autocomplete="off" placeholder="/no_think"></label>
+    </div>
+    <div class="row" style="margin-top: 8px">
+      <label style="flex: 1 1 260px">Name this run (optional)
+        <input type="text" id="benchLabel" maxlength="80" autocomplete="off" placeholder="what you changed, such as follow-ups off"></label>
+      <button id="benchAll" class="primary" type="button">Run every card</button>
+      <button id="benchTicked" type="button">Run ticked cards</button>
+    </div>
+    <div class="small muted" id="benchServer" style="margin-top: 8px"></div>
+    <div id="benchResult" class="result" hidden></div>
+  </section>
+
   <section class="panel" id="jobPanel" hidden aria-live="polite">
     <h2>Job</h2>
     <div class="row" style="justify-content: space-between"><strong id="jobLabel"></strong><span id="jobState" class="chip"></span></div>
@@ -225,7 +271,7 @@
     <div id="log" tabindex="0" aria-label="Job log"></div>
   </section>
 
-  <section class="panel" aria-labelledby="cards-h">
+  <section class="panel" data-tab="catalog" aria-labelledby="cards-h">
     <h2 id="cards-h">Cards</h2>
     <div class="row" style="margin-bottom: 10px">
       <label style="flex: 1 1 200px">Search<input type="text" id="search" placeholder="name or issuer" autocomplete="off"></label>
@@ -250,6 +296,33 @@
       <table>
         <thead><tr><th class="check"></th><th>Card</th><th>Page</th><th>Rules</th><th>Asks the user</th></tr></thead>
         <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel" data-tab="bench" hidden aria-labelledby="runs-h">
+    <h2 id="runs-h">Runs</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Run</th><th>Model and settings</th><th>Recall</th><th>Precision</th><th>Calls</th><th>Time</th><th>Tokens (prompt · reply)</th><th></th></tr></thead>
+        <tbody id="benchRuns"></tbody>
+      </table>
+    </div>
+    <p class="small muted">Recall: the expected rules the run found, of those required. Precision: the run's rules that match an expected rule, of all it accepted. Hand-entered cards and rules read from a quarterly calendar aren't scored, as no model wrote them.</p>
+  </section>
+
+  <section class="panel" data-tab="bench" hidden aria-labelledby="bycard-h">
+    <h2 id="bycard-h">By card</h2>
+    <p class="small muted" style="margin-top: 0">Each column is a run, newest first after the saved results: the expected rules it found, and how many of its rules match nothing expected. Click a cell to see both lists side by side. Tick cards to run only those.</p>
+    <div class="row" style="margin-bottom: 10px">
+      <button id="benchTickAll" type="button">Tick all</button>
+      <button id="benchUntick" type="button">Untick all</button>
+      <span class="small muted" id="benchTickCount"></span>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead id="benchHead"></thead>
+        <tbody id="benchRows"></tbody>
       </table>
     </div>
   </section>
@@ -532,6 +605,10 @@ function applyJob(job) {
   state.logNext = job.logNext;
   if (stick) log.scrollTop = log.scrollHeight;
   renderRows(); renderCardJob();
+  if (state.tab === "bench" && (job.done !== state.benchDone || job.state !== "running")) {
+    state.benchDone = job.state === "running" ? job.done : -1;
+    loadBench().catch(() => {});
+  } else renderBench();
 }
 
 // ---------- card detail ----------
@@ -1011,12 +1088,192 @@ $("publish").onclick = async (e) => {
   e.target.disabled = false;
 };
 
+// ---------- benchmark ----------
+const BENCH_COLUMNS = 6; // the saved results and the newest runs shown side by side
+state.tab = "catalog"; state.bench = null; state.benchTicked = new Set(); state.benchDone = -1;
+
+function showTab(name) {
+  state.tab = name;
+  document.querySelectorAll("[data-tab]").forEach((el) => { el.hidden = el.dataset.tab !== name; });
+  document.querySelectorAll("[data-tab-button]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tabButton === name)));
+  $("drawer").hidden = true; state.open = null;
+  history.replaceState(null, "", name === "bench" ? "#benchmark" : location.pathname);
+  if (name === "bench") loadBench().catch((e) => showResult($("benchResult"), false, e.message));
+  else renderRows();
+}
+document.querySelectorAll("[data-tab-button]").forEach((b) => { b.onclick = () => showTab(b.dataset.tabButton); });
+
+async function loadBench() {
+  const data = await api("GET", "/api/bench");
+  const first = !state.bench;
+  state.bench = data;
+  const current = $("benchSource").value;
+  $("benchSource").replaceChildren(...data.sources.map((s) => h("option", { value: s.name, text: s.name ? `Profile: ${s.label} · ${s.settings.model}` : `Current settings · ${s.settings.model}` })));
+  if (data.sources.some((s) => s.name === current)) $("benchSource").value = current;
+  if (first) fillBenchSettings();
+  renderBench();
+}
+
+function benchSource() { return state.bench.sources.find((s) => s.name === $("benchSource").value) || state.bench.sources[0]; }
+function fillBenchSettings() {
+  const s = benchSource().settings;
+  $("benchModel").value = s.model; $("benchChunk").value = s.chunkChars; $("benchFollowUps").value = String(s.followUps);
+  $("benchMaxTokens").value = s.maxTokens; $("benchResponseMode").value = s.responseMode;
+  $("benchTemperature").value = s.temperature ?? ""; $("benchExtra").value = s.extraBody; $("benchSuffix").value = s.promptSuffix;
+  $("benchServer").textContent = `Server: ${s.baseUrl}${s.apiKeySet ? " · with its saved key" : ""} · reply-limit field ${s.tokenField} · time limit ${s.timeoutSeconds}s, from ${benchSource().name ? "the profile" : "the current settings"}.`;
+}
+$("benchSource").onchange = fillBenchSettings;
+
+function settingsText(run) {
+  const s = run.settings;
+  if (!s) return run.note || "";
+  return [`page text ${(+s.chunkChars).toLocaleString()}`, `follow-ups ${s.followUps ? "on" : "off"}`, s.responseMode, `reply limit ${s.maxTokens}`,
+    s.temperature === null ? "no temperature" : `temperature ${s.temperature}`, s.extraBody || null, s.promptSuffix ? `suffix "${s.promptSuffix}"` : null,
+    run.profile ? `profile ${run.profile}` : null].filter(Boolean).join(" · ");
+}
+const pct = (x) => (x === null || x === undefined ? "–" : x.toFixed(2));
+const minutes = (s) => (s >= 60 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.round(s)}s`);
+const RUN_STATE = { running: "info", done: "ok", stopped: "warn", failed: "bad", interrupted: "warn" };
+const runName = (run) => run.id === "saved" ? "Saved results" : (run.label || run.model);
+const when = (run) => run.startedAt ? new Date(run.startedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+
+function renderBench() {
+  const data = state.bench; if (!data) return;
+  const busy = state.job && state.job.state === "running";
+  const scored = data.cards.filter((c) => c.hasPage && !c.handEntered);
+  $("benchAll").textContent = `Run every card (${scored.length})`;
+  $("benchAll").disabled = busy || !scored.length;
+  $("benchTicked").disabled = busy || !state.benchTicked.size;
+  $("benchTickCount").textContent = `${state.benchTicked.size} ticked`;
+  const last = data.runs.find((r) => r.id !== "saved" && r.state === "done" && r.score.totals.cards);
+  if (last) $("benchAll").title = `The last finished run took ${minutes(last.score.totals.seconds)} for ${last.score.totals.cards} cards with ${last.model}.`;
+
+  fill($("benchRuns"), data.runs.map((run) => {
+    const t = run.score.totals;
+    return h("tr", {},
+      h("td", {}, h("div", { class: "stack" }, h("strong", { text: runName(run) }),
+        h("span", { class: "small muted", text: [when(run), `${t.cards} of ${data.cards.filter((c) => !c.handEntered).length} cards`, run.id === "saved" ? run.note : null].filter(Boolean).join(" · ") }),
+        run.id === "saved" ? null : chip(run.state, RUN_STATE[run.state] || ""),
+        run.skipped && run.skipped.length ? h("span", { class: "small muted", text: `skipped (no saved page): ${run.skipped.join(", ")}` }) : null,
+        run.error ? h("span", { class: "small", style: "color: var(--bad)", text: run.error }) : null)),
+      h("td", {}, h("div", { class: "stack" }, h("span", { class: "mono", text: run.model || "–" }),
+        h("span", { class: "small muted", text: settingsText(run) + (run.promptVersion ? ` · prompt ${run.promptVersion}` : "") }))),
+      h("td", {}, h("span", { class: "score" }, pct(t.recall), " ", h("small", { text: `${t.found}/${t.expected}` }))),
+      h("td", {}, h("span", { class: "score" }, pct(t.precision), " ", h("small", { text: `${t.precise}/${t.accepted}` }))),
+      h("td", { text: String(t.calls) }),
+      h("td", { text: t.seconds ? minutes(t.seconds) : "–" }),
+      h("td", { class: "small", text: t.promptTokens || t.replyTokens ? `${t.promptTokens.toLocaleString()} · ${t.replyTokens.toLocaleString()}` : "–" }),
+      h("td", {}, run.id === "saved" ? null : h("button", { type: "button", class: "danger", disabled: run.state === "running", text: "Delete", onclick: async () => {
+        if (!confirm(`Delete the run "${runName(run)}" and its results?`)) return;
+        try { await api("POST", `/api/bench/${encodeURIComponent(run.id)}/delete`, {}); await loadBench(); } catch (e) { alert(e.message); }
+      } })));
+  }));
+
+  const columns = data.runs.slice(0, BENCH_COLUMNS);
+  fill($("benchHead"), h("tr", {}, h("th", { class: "check" }), h("th", { text: "Card" }), h("th", { text: "Expected" }),
+    columns.map((run) => h("th", { title: settingsText(run) }, h("div", { class: "stack" }, h("span", { text: runName(run) }), h("span", { class: "small muted", text: run.id === "saved" ? "" : when(run) }))))));
+  fill($("benchRows"), data.cards.map((c) => {
+    const box = h("input", { type: "checkbox", "aria-label": "Tick " + c.name, disabled: !c.hasPage || c.handEntered,
+      onchange: (e) => { e.target.checked ? state.benchTicked.add(c.id) : state.benchTicked.delete(c.id); renderBench(); } });
+    box.checked = state.benchTicked.has(c.id);
+    return h("tr", {},
+      h("td", { class: "check" }, box),
+      h("td", {}, h("div", { class: "stack" }, h("strong", { text: c.name }), h("span", { class: "small muted", text: c.issuer }),
+        c.handEntered ? chip("hand-entered: not scored", "info") : !c.hasPage ? chip("no saved page", "warn") : null)),
+      h("td", { class: "small", text: `${c.expected}${c.optional ? ` + ${c.optional} optional` : ""}` }),
+      columns.map((run) => benchCell(run, c)));
+  }));
+}
+
+function benchCell(run, c) {
+  const r = run.score.cards[c.id];
+  if (!r || typeof r === "string") return h("td", { class: "small muted", text: r === "hand-entered: not scored" ? "–" : "no result" });
+  const [found, wanted] = r.recall.split("/").map(Number);
+  return h("td", { class: "cell", tabindex: "0", title: [r.missed.length ? "Missed: " + r.missed.join("; ") : null, r.wrong.length ? "Wrong: " + r.wrong.join("; ") : null].filter(Boolean).join("\n") || "Everything expected, nothing else",
+                   onclick: () => openBenchCard(run.id, c.id), onkeydown: (e) => { if (e.key === "Enter") openBenchCard(run.id, c.id); } },
+    h("div", { class: "stack" },
+      chip(r.recall, found === wanted ? "ok" : found ? "warn" : "bad"),
+      r.wrong.length ? h("span", { class: "small", style: "color: var(--bad)", text: `${r.wrong.length} wrong` }) : null,
+      h("span", { class: "small muted", text: `${r.calls} call${r.calls === 1 ? "" : "s"}${r.seconds ? " · " + minutes(r.seconds) : ""}` })));
+}
+
+// An expected rule, as bench/expected.json says it.
+function expectedText(r) {
+  const what = r.categories && r.categories.length ? `on ${labels(r.categories)}` : r.categoriesAtLeast ? `on at least ${labels(r.categoriesAtLeast)}`
+    : r.merchants ? `only at ${r.merchants.join(", ")}` : r.paysWith ? `paid with ${r.paysWith}` : r.selection === "rotating" ? "on rotating categories" : "–";
+  const extra = [r.selection !== "fixed" ? r.selection : null, r.merchants && r.categories && r.categories.length ? `at ${r.merchants.join(", ")}` : null,
+    r.picks ? `${r.picks} pick${r.picks === 1 ? "" : "s"}` : null, r.capAmount ? `cap $${(+r.capAmount).toLocaleString()} a ${r.capPeriod}` : null,
+    r.requires ? (r.requires.length ? `requires ${r.requires.join(", ")}` : "requires nothing") : null,
+    r.or ? `or: ${r.or.map((o) => o.categories ? labels(o.categories) : JSON.stringify(o)).join("; ")}` : null].filter(Boolean);
+  return `${num(r.rate)} ${what}${extra.length ? " · " + extra.join(" · ") : ""}`;
+}
+function modelRuleText(r) {
+  const what = r.categories.length ? `on ${labels(r.categories)}` : r.merchants && r.merchants.length ? `only at ${r.merchants.join(", ")}` : r.paysWith ? `paid with ${r.paysWith}` : r.selection === "rotating" ? "on rotating categories" : "–";
+  const extra = [r.selection !== "fixed" ? r.selection : null, r.categories.length && r.merchants && r.merchants.length ? `at ${r.merchants.join(", ")}` : null,
+    r.picks ? `${r.picks} pick${r.picks === 1 ? "" : "s"}` : null, r.capAmount ? `cap $${(+r.capAmount).toLocaleString()} a ${r.capPeriod}` : null,
+    r.requires.length ? `requires ${r.requires.join(", ")}` : null, r.validTo ? `until ${r.validTo}` : null].filter(Boolean);
+  return `${rateText(r)} ${what}${extra.length ? " · " + extra.join(" · ") : ""}`;
+}
+
+async function openBenchCard(runId, cardId) {
+  const drawer = $("drawer"); drawer.hidden = false;
+  drawer.replaceChildren(h("p", { class: "muted", text: "Loading…" }));
+  let d;
+  try { d = await api("GET", `/api/bench/${encodeURIComponent(runId)}/${encodeURIComponent(cardId)}`); } catch (e) { drawer.replaceChildren(h("p", { text: e.message })); return; }
+  const cand = d.candidate, st = cand && cand.stats;
+  fill(drawer,
+    h("div", { class: "row", style: "justify-content: space-between; align-items: start" },
+      h("div", {}, h("strong", { style: "font-size: 17px", text: d.card.name }),
+        h("div", { class: "small muted", text: `${d.card.issuer} · ${runName(d.run)}${cand && cand.model ? " · " + cand.model : ""}${cand && cand.promptVersion ? " · prompt " + cand.promptVersion : ""}` })),
+      h("button", { type: "button", text: "Close", onclick: () => { drawer.hidden = true; } })),
+    cand ? h("div", { class: "row small", style: "margin-top: 8px" }, chip(cand.status, extractKind[cand.status] ?? ""),
+      st ? h("span", { class: "muted", text: `${st.calls} calls · ${minutes(st.seconds)} · ${st.promptTokens.toLocaleString()} prompt tokens · ${st.replyTokens.toLocaleString()} reply tokens${cand.followUps ? ` · ${cand.followUps} follow-ups` : ""}` }) : null)
+      : h("p", { class: "muted", text: "This run has no result for this card." }),
+    cand && cand.errors && cand.errors.length ? h("pre", { text: cand.errors.join("\n") }) : null,
+    h("h3", { text: "Expected" }),
+    d.expected.map((e) => h("div", { class: "verdict" },
+      e.found ? chip("found", "ok") : e.rule.optional ? chip("optional, not found", "") : chip("missed", "bad"),
+      h("span", { text: expectedText(e.rule) }), e.rule.optional && e.found ? chip("optional", "") : null)),
+    h("p", { class: "small muted", text: "From bench/expected.json. Edit it there; this view reads it fresh each time." }),
+    h("h3", { text: "The model's rules" }),
+    d.rules.length ? d.rules.map((x) => h("div", { class: "rule " + (x.right ? "accepted" : "rejected") },
+      h("div", { class: "head" }, chip(x.right ? "right" : "matches nothing expected", x.right ? "ok" : "bad"), h("span", { class: "what", text: modelRuleText(x.rule) })),
+      h("blockquote", { text: x.rule.evidence.quote }),
+      x.rule.conditions.length ? h("ul", {}, x.rule.conditions.map((c) => h("li", { text: c }))) : null))
+      : h("p", { class: "muted", text: "None." }),
+    cand && cand.warnings && cand.warnings.length ? [h("h3", { text: "Warnings" }), h("ul", {}, cand.warnings.map((w) => h("li", { text: w })))] : null,
+    d.rejected && d.rejected.length ? h("details", { style: "margin-top: 14px" }, h("summary", { text: `${d.rejected.length} proposal${d.rejected.length === 1 ? "" : "s"} the checks rejected` }),
+      d.rejected.map((x) => h("div", { class: "verdict small" }, h("span", { style: "color: var(--bad)", text: x.reason }),
+        h("span", { class: "muted", text: x.rule && x.rule.rate !== undefined ? `${x.rule.rate} on ${(x.rule.categories || []).join(", ") || "–"}` : x.cardCondition || "" })))) : null);
+}
+
+function benchBody(ids) {
+  const temp = $("benchTemperature").value.trim();
+  return { profile: $("benchSource").value, model: $("benchModel").value.trim(), chunkChars: +$("benchChunk").value,
+    followUps: $("benchFollowUps").value === "true", maxTokens: +$("benchMaxTokens").value, responseMode: $("benchResponseMode").value,
+    temperature: temp === "" ? "" : +temp, extraBody: $("benchExtra").value, promptSuffix: $("benchSuffix").value, label: $("benchLabel").value.trim(), ids };
+}
+async function runBench(ids) {
+  $("benchResult").hidden = true;
+  try {
+    state.logNext = 0; $("log").replaceChildren();
+    applyJob(await api("POST", "/api/bench", benchBody(ids))); startPolling();
+    $("benchLabel").value = "";
+    await loadBench();
+  } catch (e) { showResult($("benchResult"), false, e.message); }
+}
+$("benchAll").onclick = () => runBench([]);
+$("benchTicked").onclick = () => runBench([...state.benchTicked]);
+$("benchTickAll").onclick = () => { state.bench.cards.filter((c) => c.hasPage && !c.handEntered).forEach((c) => state.benchTicked.add(c.id)); renderBench(); };
+$("benchUntick").onclick = () => { state.benchTicked.clear(); renderBench(); };
+
 // ---------- start ----------
 (async function start() {
   try {
     fillSettings(await api("GET", "/api/settings"));
     await loadEverything();
     const { job } = await api("GET", "/api/job?since=0");
+    if (location.hash === "#benchmark") showTab("bench");
     if (job) { applyJob(job); if (job.state === "running") startPolling(); }
   } catch (e) { $("server").className = "pill bad"; $("server").textContent = "Can't reach the page's server: " + e.message; }
 })();

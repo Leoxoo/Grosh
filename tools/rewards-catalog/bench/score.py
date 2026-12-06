@@ -58,10 +58,25 @@ def describe(rule: dict) -> str:
     return f"{'/'.join(what)} {rule['rate']}"
 
 
+def load_expected(path: Path = HERE / "expected.json") -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def compare(wanted: list[dict], candidate: dict) -> dict:
+    """One card's candidate against its expected rules: each expected rule with whether a rule matched it, and each of
+    the model's rules with whether it matched an expected one."""
+    rules = [rule for rule in candidate.get("rules", []) if rule.get("verified") not in NOT_SCORED]
+    return {
+        "expected": [{"rule": want, "found": any(matches(want, rule) for rule in rules)} for want in wanted],
+        "rules": [{"rule": rule, "right": any(matches(want, rule) for want in wanted)} for rule in rules],
+    }
+
+
 def score(folder: Path, expected: dict | None = None) -> dict:
     if expected is None:
-        expected = json.loads((HERE / "expected.json").read_text(encoding="utf-8"))
-    totals = {"expected": 0, "found": 0, "accepted": 0, "precise": 0, "rejected": 0, "calls": 0, "seconds": 0.0, "cards": 0}
+        expected = load_expected()
+    totals = {"expected": 0, "found": 0, "accepted": 0, "precise": 0, "rejected": 0, "calls": 0, "seconds": 0.0, "cards": 0,
+              "promptTokens": 0, "replyTokens": 0}
     per_card = {}
     for card_id, wanted in expected.items():
         path = folder / f"{card_id}.json"
@@ -72,25 +87,26 @@ def score(folder: Path, expected: dict | None = None) -> dict:
         if candidate.get("status") == "manual":
             per_card[card_id] = "hand-entered: not scored"
             continue
-        rules = [rule for rule in candidate.get("rules", []) if rule.get("verified") not in NOT_SCORED]
-        required = [i for i, want in enumerate(wanted) if not want.get("optional")]
-        hit = {i for i in required if any(matches(wanted[i], rule) for rule in rules)}
-        right = [rule for rule in rules if any(matches(want, rule) for want in wanted)]
-        wrong = [rule for rule in rules if not any(matches(want, rule) for want in wanted)]
+        found = compare(wanted, candidate)
+        required = [entry for entry in found["expected"] if not entry["rule"].get("optional")]
+        hit = [entry for entry in required if entry["found"]]
+        right = [entry for entry in found["rules"] if entry["right"]]
         stats = candidate.get("stats") or {}
         totals["cards"] += 1
         totals["expected"] += len(required)
         totals["found"] += len(hit)
-        totals["accepted"] += len(rules)
+        totals["accepted"] += len(found["rules"])
         totals["precise"] += len(right)
         totals["rejected"] += len(candidate.get("rejected", []))
         totals["calls"] += stats.get("calls", 0)
         totals["seconds"] += stats.get("seconds", 0.0)
+        totals["promptTokens"] += stats.get("promptTokens", 0)
+        totals["replyTokens"] += stats.get("replyTokens", 0)
         per_card[card_id] = {
-            "status": candidate.get("status"), "recall": f"{len(hit)}/{len(required)}", "accepted": len(rules),
-            "right": len(right), "calls": stats.get("calls", 0),
-            "missed": [describe(wanted[i]) for i in required if i not in hit],
-            "wrong": [describe(rule) for rule in wrong],
+            "status": candidate.get("status"), "recall": f"{len(hit)}/{len(required)}", "accepted": len(found["rules"]),
+            "right": len(right), "calls": stats.get("calls", 0), "seconds": stats.get("seconds", 0.0),
+            "missed": [describe(entry["rule"]) for entry in required if not entry["found"]],
+            "wrong": [describe(entry["rule"]) for entry in found["rules"] if not entry["right"]],
         }
     totals["seconds"] = round(totals["seconds"], 1)
     totals["recall"] = round(totals["found"] / totals["expected"], 2) if totals["expected"] else None
