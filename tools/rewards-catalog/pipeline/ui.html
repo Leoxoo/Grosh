@@ -6,66 +6,154 @@
 <title>Rewards catalog</title>
 <style>
   :root {
-    --bg: #f6f6f4; --panel: #ffffff; --fg: #1d1d1b; --muted: #6b6b66; --line: #e2e1dc;
-    --accent: #1a6b5a; --accent-fg: #ffffff; --ok: #1e7a46; --ok-bg: #e3f3ea; --warn: #8a5a00; --warn-bg: #fbf0d6;
+    --bg: #f5f5f2; --panel: #ffffff; --raised: #fbfbf9; --fg: #1d1d1b; --muted: #6b6b66; --line: #e3e2dc; --line-strong: #cfcec7;
+    --accent: #1a6b5a; --accent-fg: #ffffff; --accent-soft: #e2f1ec; --ok: #1e7a46; --ok-bg: #e3f3ea; --warn: #8a5a00; --warn-bg: #fbf0d6;
     --bad: #b3261e; --bad-bg: #fbe4e1; --info: #2f5f9e; --info-bg: #e4edf8; --neutral-bg: #ececE8;
+    --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.04);
     --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #151514; --panel: #1f1f1d; --fg: #ecebe6; --muted: #9a9993; --line: #34332f;
-      --accent: #4fb89e; --accent-fg: #0e1a17; --ok: #6fd09a; --ok-bg: #1d3327; --warn: #e5b85a; --warn-bg: #3a2f14;
+      --bg: #141413; --panel: #1d1d1b; --raised: #232321; --fg: #ecebe6; --muted: #9a9993; --line: #31302c; --line-strong: #45443f;
+      --accent: #4fb89e; --accent-fg: #0e1a17; --accent-soft: #1b302a; --ok: #6fd09a; --ok-bg: #1d3327; --warn: #e5b85a; --warn-bg: #3a2f14;
       --bad: #f08d85; --bad-bg: #3d1f1c; --info: #8db4ec; --info-bg: #1d2b40; --neutral-bg: #2a2a27;
+      --shadow: 0 1px 2px rgba(0,0,0,.3);
     }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, sans-serif; }
-  header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between;
-           padding: 16px 20px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
-  h1 { font-size: 18px; margin: 0; }
-  h1 small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
-  main { max-width: 1200px; margin: 0 auto; padding: 16px 20px 60px; display: grid; gap: 16px; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
-  .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
-  label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
-  input, select, button { font: inherit; color: inherit; }
-  input[type=text], input[type=number], input[type=password], select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; min-width: 0; }
-  input:focus-visible, select:focus-visible, button:focus-visible, tr:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; cursor: pointer; }
+
+  /* the bar along the top: name, tabs, the model server */
+  header { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px 20px; align-items: center;
+           padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+  h1 { font-size: 16px; margin: 0; white-space: nowrap; }
+  .tabs { display: inline-flex; gap: 2px; padding: 3px; background: var(--neutral-bg); border-radius: 10px; }
+  .tabs button { border: 0; background: none; border-radius: 8px; padding: 6px 16px; font-weight: 500; color: var(--muted); }
+  .tabs button:hover:not(:disabled) { color: var(--fg); border: 0; }
+  .tabs button[aria-selected="true"] { background: var(--panel); color: var(--fg); box-shadow: var(--shadow); }
+  header .end { justify-self: end; display: flex; }
+
+  main { max-width: 1200px; margin: 0 auto; padding: 20px 20px 60px; display: grid; gap: 16px; }
+  main > * { min-width: 0; }  /* a wide table scrolls inside its panel instead of widening the page */
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; box-shadow: var(--shadow); }
+  h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+  .lede { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  .panel-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
+  .panel-head h2 { margin: 0; }
+  .panel-head .row { align-items: center; }
+
+  .row { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: end; }
+  label { display: grid; gap: 5px; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .hint { font-size: 12px; font-weight: 400; color: var(--muted); }
+  input, select, button, textarea { font: inherit; color: inherit; }
+  input[type=text], input[type=number], input[type=password], input[type=search], select {
+    background: var(--raised); border: 1px solid var(--line-strong); border-radius: 8px; padding: 7px 10px; min-width: 0; min-height: 34px; }
+  input::placeholder { color: var(--muted); opacity: .7; }
+  input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible, tr:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { background: var(--panel); border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 12px; min-height: 34px; cursor: pointer; white-space: nowrap; }
   button:hover:not(:disabled) { border-color: var(--accent); }
-  button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); }
+  button.ghost { background: none; border-color: transparent; color: var(--muted); }
+  button.ghost:hover:not(:disabled) { color: var(--fg); border-color: var(--line-strong); }
   button.danger { color: var(--bad); border-color: var(--bad); }
   button:disabled { opacity: .45; cursor: not-allowed; }
   .chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: var(--neutral-bg); white-space: nowrap; }
   .chip.ok { background: var(--ok-bg); color: var(--ok); } .chip.warn { background: var(--warn-bg); color: var(--warn); }
   .chip.bad { background: var(--bad-bg); color: var(--bad); } .chip.info { background: var(--info-bg); color: var(--info); }
   .muted { color: var(--muted); } .small { font-size: 12px; } .mono { font-family: var(--mono); font-size: 12px; }
-  .pill { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 13px; background: var(--neutral-bg); }
-  .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .pill { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 13px; background: var(--neutral-bg);
+          border: 0; min-height: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--muted); }
+  header .end { min-width: 0; max-width: 100%; }
   .pill.ok::before { background: var(--ok); } .pill.bad::before { background: var(--bad); }
-  .groups { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: center; }
-  .group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .group > .name { font-size: 12px; color: var(--muted); margin-right: 2px; }
-  .bar { height: 10px; background: var(--neutral-bg); border-radius: 999px; overflow: hidden; margin: 8px 0; }
+  button.pill:hover:not(:disabled) { border: 0; box-shadow: inset 0 0 0 1px var(--accent); }
+
+  /* the catalog's numbers, each a filter of the cards below */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .tile { display: grid; gap: 2px; text-align: left; padding: 12px 14px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); min-height: 0; white-space: normal; }
+  .tile b { font-size: 24px; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .tile span { font-size: 13px; color: var(--muted); } .tile small { font-size: 12px; color: var(--muted); }
+  .tile.warn b { color: var(--warn); } .tile.bad b { color: var(--bad); } .tile.info b { color: var(--info); }
+  .tile[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .tile.quiet b { color: var(--muted); }
+
+  /* the steps, each with its everyday action and a menu for the rest */
+  .steps { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; }
+  .steps .spacer { flex: 1; }
+  .split { display: inline-flex; position: relative; }
+  .split > button:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .split > .menu > summary { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; padding: 6px 9px; }
+  .split > button.primary + .menu > summary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); border-left-color: rgba(0,0,0,.2); }
+  .menu { position: relative; }
+  .menu > summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line-strong);
+                    border-radius: 8px; padding: 6px 12px; min-height: 34px; cursor: pointer; color: var(--fg); white-space: nowrap; }
+  .menu > summary::-webkit-details-marker { display: none; }
+  .menu > summary::after { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); opacity: .7; }
+  .menu > summary:hover { border-color: var(--accent); }
+  .menu-list { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; min-width: 250px; display: grid; padding: 6px;
+               background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+  .menu-list.end { left: auto; right: 0; }
+  .menu-list button { border: 0; background: none; text-align: left; display: grid; gap: 1px; padding: 7px 10px; border-radius: 6px; white-space: normal; min-height: 0; }
+  .menu-list button:hover:not(:disabled) { background: var(--accent-soft); border: 0; }
+  .menu-list button small { color: var(--muted); font-size: 12px; }
+  .menu-list hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+  .note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+
+  /* the ticked cards' actions, floating at the bottom so ticking moves nothing */
+  .selection { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 6; max-width: calc(100% - 28px);
+               display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px 8px 16px;
+               background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+  .selection strong { margin-right: 6px; }
+
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+  .filters input[type=search] { flex: 1 1 220px; }
+  .filters .count { margin-left: auto; }
+
+  .bar { height: 8px; background: var(--neutral-bg); border-radius: 999px; overflow: hidden; margin: 10px 0 6px; }
   .bar > span { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
-  .bar.sub { height: 5px; margin-top: 0; } .bar.sub > span { background: var(--info); }
-  #log { font: 12px/1.5 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px;
-         height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+  .bar.sub { height: 4px; margin-top: 0; } .bar.sub > span { background: var(--info); }
+  #jobPanel { padding: 14px 18px; }
+  #jobPanel .top { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  #jobPanel .top strong { margin-right: auto; }
+  #jobPanel details { margin-top: 8px; }
+  #log { font: 12px/1.5 var(--mono); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 8px;
+         height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
   #log .error { color: var(--bad); } #log .warn { color: var(--warn); } #log .t { color: var(--muted); }
-  .result { margin-top: 10px; padding: 8px 10px; border-radius: 6px; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+  .result { margin-top: 10px; padding: 8px 10px; border-radius: 8px; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
   .result.ok { background: var(--ok-bg); color: var(--ok); } .result.bad { background: var(--bad-bg); color: var(--bad); }
+
   .tablewrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
-  tbody tr { cursor: pointer; } tbody tr:hover { background: var(--bg); } tbody tr.open { background: var(--info-bg); }
+  tbody tr { cursor: pointer; } tbody tr:hover { background: var(--raised); } tbody tr.open { background: var(--info-bg); }
   td.check { width: 28px; } .stack { display: grid; gap: 3px; justify-items: start; }
+
+  /* settings: a column of cards */
+  .settings { display: grid; gap: 16px; max-width: 880px; width: 100%; margin: 0 auto; }
+  .fields-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px 16px; }
+  .fields-grid .wide { grid-column: 1 / -1; }
+  .fields-grid.two { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  .check-line { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: var(--fg); font-weight: 400; }
+  .check-line input { margin-top: 3px; }
+  .key-line { display: flex; gap: 8px; } .key-line input { flex: 1; }
+  .savebar { position: sticky; bottom: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px;
+             background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+  .savebar .spacer { flex: 1; }
+  .dirty { color: var(--warn); font-size: 13px; }
+
+  /* the benchmark's settings for one run, folded under a summary */
+  details.more > summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 12px; }
+  details.more > summary b { color: var(--fg); font-weight: 500; }
+  details.more[open] > summary { margin-bottom: 12px; }
+  details > summary { cursor: pointer; color: var(--muted); }
+
   #drawer { position: fixed; inset: 0 0 0 auto; width: min(780px, 100%); background: var(--panel); border-left: 1px solid var(--line);
             box-shadow: -8px 0 30px rgba(0,0,0,.18); overflow-y: auto; padding: 18px 20px 40px; z-index: 10; }
-  #drawer[hidden] { display: none; }
   #drawer h3 { margin: 18px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-  .rule { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  .rule { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
   .rule .what { font-weight: 600; } .rule .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
   .rule .head .rate { font-size: 22px; font-weight: 700; } .rule .head .kind { font-weight: 600; }
   .fields { display: grid; grid-template-columns: max-content 1fr; gap: 5px 14px; margin: 10px 0 0; font-size: 13px; }
@@ -84,213 +172,120 @@
   .art figure.chosen img { border-color: var(--accent); }
   .earn { width: 100%; border: 1px solid var(--line); border-radius: 8px; }
   .earn td, .earn th { padding: 8px 10px; } .earn tr.waiting td { opacity: .55; } .earn .rate { font-size: 18px; font-weight: 700; white-space: nowrap; }
-  .fix { display: grid; gap: 10px; margin-top: 10px; padding: 10px 12px; background: var(--bg); border-radius: 8px; }
+  .fix { display: grid; gap: 10px; margin-top: 10px; padding: 10px 12px; background: var(--raised); border-radius: 8px; }
   .fix .cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 10px; font-size: 13px; }
   .fix .cats label, .fix .reqs label { display: flex; gap: 6px; align-items: center; font-weight: 400; }
   .fix > label { display: grid; gap: 4px; font-weight: 600; font-size: 13px; }
   .fix textarea { width: 100%; min-height: 70px; font: 13px/1.4 var(--mono); }
   .fix .reqs { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
-  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow: auto; font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; margin: 6px 0; }
-  details > summary { cursor: pointer; color: var(--muted); }
+  pre { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow: auto; font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; margin: 6px 0; }
   a { color: var(--info); }
-  .tabs { display: flex; gap: 4px; }
-  .tabs button { border-radius: 999px; }
-  .tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
   .score { font-size: 16px; font-weight: 700; } .score small { font-size: 12px; font-weight: 400; color: var(--muted); }
   td.cell { cursor: pointer; white-space: nowrap; } td.cell:hover { background: var(--info-bg); }
   #benchRows tr { cursor: default; } #benchRows tr:hover { background: none; }
   .verdict { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); }
-  @media (max-width: 640px) { header, main { padding-left: 14px; padding-right: 14px; } }
+  @media (max-width: 760px) {
+    header { grid-template-columns: 1fr; } header .end { justify-self: start; }
+    .tabs button { padding: 6px 12px; }
+    header, main { padding-left: 14px; padding-right: 14px; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1>Rewards catalog<small>Fetch issuer pages, extract reward rules with a model, then review them</small></h1>
+  <h1>Rewards catalog</h1>
   <nav class="tabs" role="tablist" aria-label="Views">
     <button type="button" role="tab" data-tab-button="catalog" aria-selected="true">Catalog</button>
     <button type="button" role="tab" data-tab-button="bench" aria-selected="false">Benchmark</button>
+    <button type="button" role="tab" data-tab-button="settings" aria-selected="false">Settings</button>
   </nav>
-  <span id="server" class="pill">checking the model server…</span>
+  <div class="end"><button type="button" id="server" class="pill" title="Open the model settings">checking the model server…</button></div>
 </header>
 
 <main>
-  <section class="panel" data-tab="catalog" aria-labelledby="model-h">
-    <h2 id="model-h">Model</h2>
-    <div class="row" style="margin-bottom: 12px">
-      <label>Saved profile
-        <select id="profile"><option value="">(none)</option></select></label>
-      <button id="saveProfile" type="button">Save current settings as…</button>
-      <button id="deleteProfile" type="button">Delete profile</button>
-      <span class="small muted">A profile keeps a server's address, key and model together, so switching servers is one click.</span>
-    </div>
-    <div class="row">
-      <label style="flex: 1 1 260px">Server address (any OpenAI-compatible API, ending in /v1)
-        <input type="text" id="baseUrl" spellcheck="false" autocomplete="off">
-      </label>
-      <label style="flex: 1 1 220px">API key (bearer token, if the server needs one)
-        <input type="password" id="apiKey" spellcheck="false" autocomplete="off" placeholder="none">
-      </label>
-      <button id="clearKey" type="button" hidden>Remove saved key</button>
-      <label style="flex: 1 1 280px">Model (pick one or type its id)
-        <input type="text" id="model" list="models" spellcheck="false" autocomplete="off">
-        <datalist id="models"></datalist>
-      </label>
-      <button id="refresh" type="button">Refresh models</button>
-      <button id="save" class="primary" type="button">Save</button>
-      <button id="test" type="button">Test model</button>
-    </div>
-    <details style="margin-top: 10px">
-      <summary>More settings</summary>
-      <div class="row" style="margin-top: 8px">
-        <label>Page text per request (characters)<input type="number" id="chunkChars" min="1000" max="60000" step="500"></label>
-        <label>Reply limit (tokens)<input type="number" id="maxTokens" min="200" max="32000" step="100"></label>
-        <label>Time limit per request (seconds)<input type="number" id="timeoutSeconds" min="10" max="3600" step="10"></label>
-      </div>
-      <div class="row" style="margin-top: 8px">
-        <label>Ask for the reply's shape by
-          <select id="responseMode">
-            <option value="json_schema">sending the schema (LM Studio, OpenAI…)</option>
-            <option value="tool">calling a function (rec/flint, and servers without json_schema)</option>
-            <option value="json_object">asking for a JSON object</option>
-            <option value="prompt">describing it in the prompt only</option>
-          </select></label>
-        <label>Reply-limit field
-          <select id="tokenField"><option value="max_tokens">max_tokens</option><option value="max_completion_tokens">max_completion_tokens (newer OpenAI models)</option></select></label>
-        <label>Temperature (empty to leave out)<input type="number" id="temperature" min="0" max="2" step="0.1" style="width: 8em"></label>
-      </div>
-      <div class="row" style="margin-top: 8px">
-        <label><span>Sentence-by-sentence follow-up</span>
-          <select id="followUps"><option value="true">on (asks again about rate sentences the chunks missed)</option><option value="false">off (faster, one pass per chunk)</option></select></label>
-      </div>
-      <div class="row" style="margin-top: 8px">
-        <label style="flex: 1 1 280px"><span><input type="checkbox" id="browser" style="min-width: 0"> When a page is only a shell, load it in a browser (headless Chromium)</span></label>
-        <span class="small muted">Needs Playwright: <span class="mono">python3 -m pip install playwright && python3 -m playwright install chromium</span></span>
-      </div>
-      <div class="row" style="margin-top: 8px">
-        <label style="flex: 1 1 280px">Extra request fields (JSON, optional)
-          <input type="text" id="extraBody" spellcheck="false" autocomplete="off" placeholder='{"reasoning_effort": "low"}'></label>
-        <label style="flex: 1 1 220px">Added to the end of every prompt (optional)
-          <input type="text" id="promptSuffix" spellcheck="false" autocomplete="off" placeholder="/no_think"></label>
-      </div>
-      <p class="small muted">For a model that reasons before answering, a small reply limit runs out before the answer starts. Raise the limit, or try these to shorten or switch off the reasoning. What works depends on the model: use "Test model" and "Try the model on this page" to see.</p>
-      <p class="small muted">Settings are saved in <span class="mono">cache/ui-settings.json</span>, which is not committed and is readable only by you; that includes the API key, which is never sent back to this page. Changing the model makes every card "need extracting" again, since candidates are kept per model.</p>
-    </details>
-    <div id="testResult" class="result" hidden></div>
-    <details style="margin-top: 10px">
-      <summary>Ask the model anything (to find out what a server accepts)</summary>
-      <div class="row" style="margin-top: 8px">
-        <label style="flex: 1 1 360px">Prompt
-          <input type="text" id="askPrompt" value="How many times does the letter r appear in the word strawberry? Think it through, then answer.">
-        </label>
-        <label style="flex: 1 1 280px">Extra fields for this try only (JSON)
-          <input type="text" id="askExtra" spellcheck="false" autocomplete="off" placeholder='{"thinking_budget_tokens": 64}'>
-        </label>
-        <button id="ask" type="button">Ask</button>
-      </div>
-      <p class="small muted">Sends a plain chat request with your saved settings (key, reply limit, extra fields) plus these fields. It reports the time, tokens used, and how much the model reasoned, so you can see whether a field changes anything.</p>
-      <div id="askResult" class="result" hidden></div>
-    </details>
-  </section>
-
-  <section class="panel" data-tab="catalog" aria-labelledby="run-h">
-    <h2 id="run-h">Run</h2>
-    <div class="groups">
-      <div class="group"><span class="name">Fetch pages</span>
-        <button data-job="fetch:missing">Never fetched or not saved</button>
-        <button data-job="fetch:retry">Retry failed</button>
-        <button data-job="fetch:ids">Ticked</button>
-        <button data-job="fetch:all">All</button>
-        <button data-job="images:missing" title="Reads in full the pages of cards fetched before their card images were noted. Their text, and so their rules, stay as they are.">Note card images</button>
-      </div>
-      <div class="group"><span class="name">Extract rules</span>
-        <button data-job="extract:pending" class="primary" id="extractPending">What needs it</button>
-        <button data-job="extract:ids">Ticked</button>
-        <button data-job="extract:ids:force" title="Asks the model again about the ticked cards, even those already extracted">Redo ticked</button>
-        <button data-job="extract:all:force">Redo all</button>
-      </div>
-      <div class="group"><span class="name">Read card colors</span>
-        <button data-job="colors:missing" title="Shows the model each card's images and asks for its color. Only cards without an accepted color; never asks about rules.">Not accepted yet</button>
-        <button data-job="colors:ids">Ticked</button>
-        <button data-job="colors:all:force" title="Asks again about every card with noted images, even where nothing changed">Redo all</button>
-      </div>
-      <div class="group"><span class="name">Quarter</span>
-        <button data-job="refresh:rotating" title="Fetches only the cards with a rotating bonus, extracts the ones that changed, and says which quarters wait for review">Refresh rotating cards</button>
-      </div>
-      <div class="group"><span class="name">Catalog</span>
-        <button id="publish" type="button" title="Write the accepted rules to rewards-catalog.json, the file the app reads">Publish catalog</button>
-        <span class="small muted" id="publishResult"></span>
-      </div>
-      <button id="stop" class="danger" type="button" hidden>Stop</button>
-    </div>
-    <div id="summary" class="small muted" style="margin-top: 10px"></div>
-    <div id="reviewSummary" class="small muted" style="margin-top: 4px"></div>
-  </section>
-
-  <section class="panel" data-tab="bench" hidden aria-labelledby="benchrun-h">
-    <h2 id="benchrun-h">Run the benchmark</h2>
-    <p class="small muted" style="margin-top: 0">Extracts the benchmark cards again with these settings, into a folder of their own (<span class="mono">cache/bench/</span>), and scores them against <span class="mono">bench/expected.json</span>. The saved results, the review and the saved settings aren't touched, so any model can be tried.</p>
-    <div class="row">
-      <label>Start from<select id="benchSource"></select></label>
-      <label style="flex: 1 1 260px">Model (pick one or type its id)
-        <input type="text" id="benchModel" list="models" spellcheck="false" autocomplete="off"></label>
-      <label>Page text per request<input type="number" id="benchChunk" min="1000" max="60000" step="500" style="width: 9em"></label>
-      <label>Follow-ups<select id="benchFollowUps"><option value="true">on</option><option value="false">off</option></select></label>
-      <label>Reply limit (tokens)<input type="number" id="benchMaxTokens" min="200" max="32000" step="100" style="width: 8em"></label>
-    </div>
-    <div class="row" style="margin-top: 8px">
-      <label>Ask for the reply's shape by
-        <select id="benchResponseMode">
-          <option value="json_schema">sending the schema</option>
-          <option value="tool">calling a function</option>
-          <option value="json_object">asking for a JSON object</option>
-          <option value="prompt">describing it in the prompt only</option>
-        </select></label>
-      <label>Temperature (empty to leave out)<input type="number" id="benchTemperature" min="0" max="2" step="0.1" style="width: 8em"></label>
-      <label style="flex: 1 1 240px">Extra request fields (JSON)
-        <input type="text" id="benchExtra" spellcheck="false" autocomplete="off" placeholder='{"reasoning_effort": "none"}'></label>
-      <label style="flex: 1 1 180px">Added to every prompt
-        <input type="text" id="benchSuffix" spellcheck="false" autocomplete="off" placeholder="/no_think"></label>
-    </div>
-    <div class="row" style="margin-top: 8px">
-      <label style="flex: 1 1 260px">Name this run (optional)
-        <input type="text" id="benchLabel" maxlength="80" autocomplete="off" placeholder="what you changed, such as follow-ups off"></label>
-      <button id="benchAll" class="primary" type="button">Run every card</button>
-      <button id="benchTicked" type="button">Run ticked cards</button>
-    </div>
-    <div class="small muted" id="benchServer" style="margin-top: 8px"></div>
-    <div id="benchResult" class="result" hidden></div>
-  </section>
-
   <section class="panel" id="jobPanel" hidden aria-live="polite">
-    <h2>Job</h2>
-    <div class="row" style="justify-content: space-between"><strong id="jobLabel"></strong><span id="jobState" class="chip"></span></div>
+    <div class="top">
+      <strong id="jobLabel"></strong>
+      <span id="jobState" class="chip"></span>
+      <button id="stop" class="danger" type="button" hidden>Stop</button>
+      <button id="jobClose" class="ghost" type="button" hidden title="Hide this until the next job">Hide</button>
+    </div>
     <div class="bar" role="progressbar" aria-label="Cards done"><span id="jobBar"></span></div>
-    <div class="small" id="jobText"></div>
     <div class="bar sub" id="chunkBar" hidden><span id="chunkFill"></span></div>
-    <div class="small muted" id="jobCounts" style="margin: 6px 0 10px"></div>
-    <div id="log" tabindex="0" aria-label="Job log"></div>
+    <div class="small" id="jobText"></div>
+    <div class="small muted" id="jobCounts"></div>
+    <details id="jobLog"><summary class="small">Log</summary><div id="log" tabindex="0" aria-label="Job log"></div></details>
+  </section>
+
+  <!-- ===== Catalog ===== -->
+  <section class="panel" data-tab="catalog" aria-labelledby="run-h">
+    <div class="panel-head">
+      <h2 id="run-h">Catalog</h2>
+      <span class="small muted" id="summary"></span>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <div class="steps">
+      <details class="menu">
+        <summary>Fetch pages</summary>
+        <div class="menu-list">
+          <button data-job="fetch:missing" type="button">Pages not fetched yet<small>Cards never fetched, or whose text isn't in this checkout</small></button>
+          <button data-job="fetch:retry" type="button">Retry the failed ones<small>Pages that failed or came back thin</small></button>
+          <button data-job="fetch:all" type="button">Every page<small>Fetches all of them again</small></button>
+          <hr>
+          <button data-job="images:missing" type="button">Note card images<small>Reads in full the pages fetched before their images were noted; their rules stay as they are</small></button>
+        </div>
+      </details>
+      <div class="split">
+        <button data-job="extract:pending" class="primary" id="extractPending" type="button">Extract rules</button>
+        <details class="menu">
+          <summary aria-label="More ways to extract"></summary>
+          <div class="menu-list">
+            <button data-job="extract:pending" type="button">Cards that need it<small>New or changed pages, or a new model</small></button>
+            <button data-job="refresh:rotating" type="button">Refresh rotating cards<small>Fetches the cards with a rotating bonus, extracts the ones that changed, and says which quarters wait for review</small></button>
+            <hr>
+            <button data-job="extract:all:force" type="button">Redo every card<small>Asks the model again about every card with a page</small></button>
+          </div>
+        </details>
+      </div>
+      <details class="menu">
+        <summary>Card colors</summary>
+        <div class="menu-list">
+          <button data-job="colors:missing" type="button">Cards without an accepted color<small>Shows the model each card's images; never asks about rules</small></button>
+          <button data-job="colors:all:force" type="button">Redo every card<small>Even where nothing changed</small></button>
+        </div>
+      </details>
+      <span class="spacer"></span>
+      <button id="publish" type="button" title="Write the accepted rules to rewards-catalog.json, the file the app reads">Publish catalog</button>
+    </div>
+    <p class="note" id="reviewSummary"></p>
+    <p class="note" id="publishResult" hidden></p>
   </section>
 
   <section class="panel" data-tab="catalog" aria-labelledby="cards-h">
-    <h2 id="cards-h">Cards</h2>
-    <div class="row" style="margin-bottom: 10px">
-      <label style="flex: 1 1 200px">Search<input type="text" id="search" placeholder="name or issuer" autocomplete="off"></label>
-      <label>Issuer<select id="issuer"><option value="">All issuers</option></select></label>
-      <label>Show
-        <select id="show">
-          <option value="">All cards</option>
-          <option value="nofetch">Not fetched / fetch problems</option>
-          <option value="pending">Needs extracting</option>
-          <option value="failed">Extraction failed</option>
-          <option value="rules">Has rules</option>
-          <option value="norules">Fetched, no rules</option>
-          <option value="review">Rules waiting for review</option>
-          <option value="colors">Colors waiting for review</option>
-        </select>
-      </label>
-      <button id="tickShown" type="button">Tick shown</button>
-      <button id="untick" type="button">Untick all</button>
-      <span class="small muted" id="shownCount"></span>
+    <div class="panel-head"><h2 id="cards-h">Cards</h2><span class="small muted">Click a card to review its rules</span></div>
+    <div class="selection" id="selection" hidden>
+      <strong id="selectionCount"></strong>
+      <button data-job="fetch:ids" type="button">Fetch</button>
+      <button data-job="extract:ids" type="button">Extract</button>
+      <button data-job="extract:ids:force" type="button" title="Asks the model again, even about cards already extracted">Redo extraction</button>
+      <button data-job="colors:ids" type="button">Read colors</button>
+      <button id="untick" class="ghost" type="button">Untick all</button>
+    </div>
+    <div class="filters">
+      <input type="search" id="search" placeholder="Search by card or issuer" aria-label="Search" autocomplete="off">
+      <select id="issuer" aria-label="Issuer"><option value="">All issuers</option></select>
+      <select id="show" aria-label="Show">
+        <option value="">All cards</option>
+        <option value="nofetch">Not fetched / fetch problems</option>
+        <option value="pending">Needs extracting</option>
+        <option value="failed">Extraction failed</option>
+        <option value="rules">Has rules</option>
+        <option value="norules">Fetched, no rules</option>
+        <option value="review">Rules waiting for review</option>
+        <option value="colors">Colors waiting for review</option>
+      </select>
+      <button id="tickShown" type="button" class="ghost">Tick shown</button>
+      <span class="small muted count" id="shownCount"></span>
     </div>
     <div class="tablewrap">
       <table>
@@ -300,25 +295,62 @@
     </div>
   </section>
 
+  <!-- ===== Benchmark ===== -->
+  <section class="panel" data-tab="bench" hidden aria-labelledby="benchrun-h">
+    <h2 id="benchrun-h">Run the benchmark</h2>
+    <p class="lede">Extracts the benchmark cards with a model into a folder of their own and scores them against <span class="mono">bench/expected.json</span>. The saved results, the review and your settings stay as they are.</p>
+    <div class="row">
+      <label style="flex: 1 1 220px">Start from<select id="benchSource"></select></label>
+      <label style="flex: 2 1 260px">Model
+        <input type="text" id="benchModel" list="models" spellcheck="false" autocomplete="off"></label>
+      <label style="flex: 2 1 240px">Name this run
+        <input type="text" id="benchLabel" maxlength="80" autocomplete="off" placeholder="optional: what you changed"></label>
+      <button id="benchAll" class="primary" type="button">Run every card</button>
+      <button id="benchTicked" type="button">Run ticked cards</button>
+    </div>
+    <details class="more" id="benchMore">
+      <summary>Settings for this run: <b id="benchSummary"></b></summary>
+      <div class="fields-grid">
+        <label>Page text per request<input type="number" id="benchChunk" min="1000" max="60000" step="500"><span class="hint">Characters sent to the model at a time</span></label>
+        <label>Reply limit (tokens)<input type="number" id="benchMaxTokens" min="200" max="32000" step="100"><span class="hint">Including any reasoning</span></label>
+        <label>Temperature<input type="number" id="benchTemperature" min="0" max="2" step="0.1"><span class="hint">Leave empty to use the model's own</span></label>
+        <label>Follow-ups<select id="benchFollowUps"><option value="true">On: ask about missed rate sentences</option><option value="false">Off: one pass per chunk</option></select></label>
+        <label>Reply shape
+          <select id="benchResponseMode">
+            <option value="json_schema">Send the schema</option>
+            <option value="tool">Call a function</option>
+            <option value="json_object">Ask for a JSON object</option>
+            <option value="prompt">Describe it in the prompt</option>
+          </select></label>
+        <label>Added to every prompt<input type="text" id="benchSuffix" spellcheck="false" autocomplete="off" placeholder="/no_think"></label>
+        <label class="wide">Extra request fields (JSON)<input type="text" id="benchExtra" spellcheck="false" autocomplete="off" placeholder='{"reasoning_effort": "none"}'></label>
+      </div>
+      <p class="hint" id="benchServer" style="margin: 10px 0 0"></p>
+    </details>
+    <div id="benchResult" class="result" hidden></div>
+  </section>
+
   <section class="panel" data-tab="bench" hidden aria-labelledby="runs-h">
-    <h2 id="runs-h">Runs</h2>
+    <div class="panel-head"><h2 id="runs-h">Runs</h2><span class="small muted">Recall: expected rules found. Precision: the run's rules that match one expected.</span></div>
     <div class="tablewrap">
       <table>
         <thead><tr><th>Run</th><th>Model and settings</th><th>Recall</th><th>Precision</th><th>Calls</th><th>Time</th><th>Tokens (prompt · reply)</th><th></th></tr></thead>
         <tbody id="benchRuns"></tbody>
       </table>
     </div>
-    <p class="small muted">Recall: the expected rules the run found, of those required. Precision: the run's rules that match an expected rule, of all it accepted. Rules read from a quarterly calendar aren't scored, as no model wrote them.</p>
+    <p class="note small">Rules read from a quarterly calendar aren't scored, as no model wrote them.</p>
   </section>
 
   <section class="panel" data-tab="bench" hidden aria-labelledby="bycard-h">
-    <h2 id="bycard-h">By card</h2>
-    <p class="small muted" style="margin-top: 0">Each column is a run, newest first after the saved results: the expected rules it found, and how many of its rules match nothing expected. Click a cell to see both lists side by side. Tick cards to run only those.</p>
-    <div class="row" style="margin-bottom: 10px">
-      <button id="benchTickAll" type="button">Tick all</button>
-      <button id="benchUntick" type="button">Untick all</button>
-      <span class="small muted" id="benchTickCount"></span>
+    <div class="panel-head">
+      <h2 id="bycard-h">By card</h2>
+      <div class="row">
+        <span class="small muted" id="benchTickCount"></span>
+        <button id="benchTickAll" type="button" class="ghost">Tick all</button>
+        <button id="benchUntick" type="button" class="ghost">Untick all</button>
+      </div>
     </div>
+    <p class="lede">Each column is a run, newest first after the saved results. Click a cell to compare its rules with the expected ones, and to edit those.</p>
     <div class="tablewrap">
       <table>
         <thead id="benchHead"></thead>
@@ -327,6 +359,81 @@
     </div>
   </section>
 
+  <!-- ===== Settings ===== -->
+  <div class="settings" data-tab="settings" hidden id="settingsTab">
+    <section class="panel" aria-labelledby="model-h">
+      <div class="panel-head">
+        <h2 id="model-h">Model server</h2>
+        <div class="row">
+          <select id="profile" aria-label="Saved profile"><option value="">(none)</option></select>
+          <button id="saveProfile" type="button" class="ghost">Save as profile…</button>
+          <button id="deleteProfile" type="button" class="ghost">Delete profile</button>
+        </div>
+      </div>
+      <p class="lede">Any OpenAI-compatible server, such as LM Studio. A profile keeps a server's address, key and model together, so switching servers is one click.</p>
+      <div class="fields-grid two">
+        <label class="wide">Server address<input type="text" id="baseUrl" spellcheck="false" autocomplete="off" placeholder="http://localhost:1234/v1"><span class="hint">Ends in /v1</span></label>
+        <label>API key
+          <span class="key-line"><input type="password" id="apiKey" spellcheck="false" autocomplete="off" placeholder="none"><button id="clearKey" type="button" class="ghost" hidden>Remove</button></span>
+          <span class="hint">Only if the server needs one. It stays on this computer.</span></label>
+        <label>Model
+          <span class="key-line"><input type="text" id="model" list="models" spellcheck="false" autocomplete="off"><button id="refresh" type="button" class="ghost" title="Ask the server which models it has">Refresh</button></span>
+          <datalist id="models"></datalist>
+          <span class="hint">Pick one the server lists, or type its id</span></label>
+      </div>
+      <div id="testResult" class="result" hidden></div>
+    </section>
+
+    <section class="panel" aria-labelledby="ask-h">
+      <h2 id="ask-h">How the model is asked</h2>
+      <p class="lede">The defaults suit LM Studio. A model that reasons before answering can run out of reply tokens: raise the limit, or switch the reasoning off with the last two fields.</p>
+      <div class="fields-grid">
+        <label>Page text per request<input type="number" id="chunkChars" min="1000" max="60000" step="500"><span class="hint">Characters sent at a time</span></label>
+        <label>Reply limit (tokens)<input type="number" id="maxTokens" min="200" max="32000" step="100"><span class="hint">Including any reasoning</span></label>
+        <label>Time limit per request<input type="number" id="timeoutSeconds" min="10" max="3600" step="10"><span class="hint">Seconds</span></label>
+        <label>Temperature<input type="number" id="temperature" min="0" max="2" step="0.1"><span class="hint">Leave empty to use the model's own</span></label>
+        <label>Follow-ups
+          <select id="followUps"><option value="true">On: ask about missed rate sentences</option><option value="false">Off: one pass per chunk (faster)</option></select></label>
+        <label>Reply shape
+          <select id="responseMode">
+            <option value="json_schema">Send the schema (LM Studio, OpenAI)</option>
+            <option value="tool">Call a function (servers without json_schema)</option>
+            <option value="json_object">Ask for a JSON object</option>
+            <option value="prompt">Describe it in the prompt only</option>
+          </select></label>
+        <label>Reply-limit field
+          <select id="tokenField"><option value="max_tokens">max_tokens</option><option value="max_completion_tokens">max_completion_tokens (newer OpenAI models)</option></select></label>
+        <label>Added to every prompt<input type="text" id="promptSuffix" spellcheck="false" autocomplete="off" placeholder="/no_think"></label>
+        <label class="wide">Extra request fields (JSON)<input type="text" id="extraBody" spellcheck="false" autocomplete="off" placeholder='{"reasoning_effort": "low"}'></label>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="fetch-h">
+      <h2 id="fetch-h">Fetching pages</h2>
+      <label class="check-line" style="margin-top: 10px"><input type="checkbox" id="browser"><span>When a page is only a shell, load it in a browser (headless Chromium)<br>
+        <span class="hint">Needs Playwright: <span class="mono">python3 -m pip install playwright && python3 -m playwright install chromium</span></span></span></label>
+    </section>
+
+    <section class="panel" aria-labelledby="try-h">
+      <h2 id="try-h">Try the model</h2>
+      <p class="lede">Sends one chat request with the saved settings plus the fields here, and says how long it took, the tokens used and how much the model reasoned, so you can see whether a field changes anything.</p>
+      <div class="row">
+        <label style="flex: 2 1 320px">Prompt<input type="text" id="askPrompt" value="How many times does the letter r appear in the word strawberry? Think it through, then answer."></label>
+        <label style="flex: 1 1 220px">Extra fields for this try (JSON)<input type="text" id="askExtra" spellcheck="false" autocomplete="off" placeholder='{"thinking_budget_tokens": 64}'></label>
+        <button id="ask" type="button">Ask</button>
+      </div>
+      <div id="askResult" class="result" hidden></div>
+    </section>
+
+    <p class="hint" style="margin: 0 4px">Saved in <span class="mono">cache/ui-settings.json</span>, which isn't committed and only you can read; the API key is never sent back to this page. Changing the model makes every card need extracting again, since results are kept per model.</p>
+
+    <div class="savebar">
+      <span class="dirty" id="dirty" hidden>Unsaved changes</span>
+      <span class="spacer"></span>
+      <button id="test" type="button">Save and test the model</button>
+      <button id="save" class="primary" type="button">Save</button>
+    </div>
+  </div>
 </main>
 
 <aside id="drawer" hidden aria-label="Card details"></aside>
@@ -401,7 +508,11 @@ function fillSettings(s) {
   $("temperature").value = s.temperature ?? "";
   $("apiKey").value = ""; $("apiKey").placeholder = s.apiKeySet ? "saved: type to replace" : "none";
   $("clearKey").hidden = !s.apiKeySet;
+  $("dirty").hidden = true;
 }
+// A change in Settings shows "Unsaved changes" until it's saved. A job saves them too, before it starts.
+$("settingsTab").addEventListener("input", (e) => { if (!["askPrompt", "askExtra"].includes(e.target.id)) $("dirty").hidden = false; });
+$("server").onclick = () => showTab("settings");
 function readSettings() {
   return {
     baseUrl: $("baseUrl").value, model: $("model").value, chunkChars: Number($("chunkChars").value),
@@ -474,13 +585,40 @@ async function loadOverview() {
   const data = await api("GET", "/api/overview");
   state.overview = data;
   const s = data.summary;
-  $("summary").textContent = `${s.cards} cards · ${s.fetched} with a fetched page · ${s.extracted} with rules extracted · ${s.pending} need extracting with ${data.settings.model} · ${s.failed} failed`;
-  $("reviewSummary").textContent = `Review: ${s.waiting} rule${s.waiting === 1 ? "" : "s"} waiting · ${s.accept} accepted · ${s.reject} rejected. Open a card to review it; only accepted rules are published.${s.colorsWaiting ? ` · ${s.colorsWaiting} card color${s.colorsWaiting === 1 ? "" : "s"} waiting` : ""}`;
+  $("summary").textContent = `Extracting with ${data.settings.model}`;
+  $("reviewSummary").textContent = `Only accepted rules are published: ${s.accept} accepted and ${s.reject} rejected so far. Open a card to review its rules.`;
+  $("extractPending").textContent = s.pending ? `Extract ${s.pending} card${s.pending === 1 ? "" : "s"}` : "Extract rules";
+  $("extractPending").title = s.pending ? `Asks ${data.settings.model} about the ${s.pending} card(s) whose page, model or prompt changed` : "Every card with a page is up to date with this model";
   const issuers = [...new Set(data.cards.map((c) => c.issuer))].sort();
   const current = $("issuer").value;
   $("issuer").replaceChildren(h("option", { value: "", text: "All issuers" }), ...issuers.map((i) => h("option", { value: i, text: i })));
   $("issuer").value = issuers.includes(current) ? current : "";
   renderRows();
+}
+
+// The catalog's numbers. Each is a filter of the cards table: click it to show those cards, again to show all.
+const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many || one + "s"}`;
+function renderTiles() {
+  const s = state.overview.summary, show = $("show").value;
+  const tile = (filter, count, label, kind, sub) => h("button", {
+    type: "button", class: "tile " + (count ? kind : "quiet"), "aria-pressed": String(show === filter && filter !== null),
+    "aria-label": `${count.toLocaleString()} ${label}: ${filter === "" ? "show every card" : "show only these cards"}`,
+    onclick: () => { $("show").value = show === filter ? "" : filter; renderRows(); },
+  }, h("b", { text: count.toLocaleString() }), h("span", { text: label }), sub ? h("small", { text: sub }) : null);
+  fill($("tiles"),
+    tile("", s.cards, "cards", "", `${s.fetched.toLocaleString()} with a saved page`),
+    tile("nofetch", s.cards - s.fetched, "not fetched", "warn"),
+    tile("pending", s.pending, "need extracting", "warn"),
+    tile("failed", s.failed, "failed to extract", "bad"),
+    tile("review", s.waiting, s.waiting === 1 ? "rule to review" : "rules to review", "info"),
+    tile("colors", s.colorsWaiting, s.colorsWaiting === 1 ? "color to review" : "colors to review", "info"));
+}
+// The ticked cards' bar, over the table, and the count beside the filters.
+function renderTicked() {
+  const n = state.ticked.size;
+  $("selection").hidden = !n;
+  $("selectionCount").textContent = `${plural(n, "card")} ticked`;
+  $("shownCount").textContent = `${plural(visibleCards().length, "card")} shown`;
 }
 
 function visibleCards() {
@@ -505,11 +643,11 @@ function visibleCards() {
 function renderRows() {
   if (!state.overview) return;
   const cards = visibleCards(), busy = state.job && state.job.state === "running";
-  $("shownCount").textContent = `${cards.length} shown · ${state.ticked.size} ticked`;
+  renderTiles(); renderTicked();
   $("rows").replaceChildren(...cards.map((c) => {
     const f = c.fetch, ex = c.extract;
     const box = h("input", { type: "checkbox", "aria-label": "Tick " + c.name, onclick: (e) => e.stopPropagation(),
-      onchange: (e) => { e.target.checked ? state.ticked.add(c.id) : state.ticked.delete(c.id); $("shownCount").textContent = `${visibleCards().length} shown · ${state.ticked.size} ticked`; } });
+      onchange: (e) => { e.target.checked ? state.ticked.add(c.id) : state.ticked.delete(c.id); renderTicked(); } });
     box.checked = state.ticked.has(c.id);
     return h("tr", { tabindex: "0", class: state.open === c.id ? "open" : "", onclick: () => openCard(c.id),
                      onkeydown: (e) => { if (e.key === "Enter") openCard(c.id); } },
@@ -539,9 +677,15 @@ function renderRows() {
 $("tickShown").onclick = () => { visibleCards().forEach((c) => state.ticked.add(c.id)); renderRows(); };
 $("untick").onclick = () => { state.ticked.clear(); renderRows(); };
 
+// ---------- menus ----------
+const closeMenus = (except) => document.querySelectorAll("details.menu[open]").forEach((d) => { if (d !== except) d.open = false; });
+document.addEventListener("click", (e) => closeMenus(e.target.closest("details.menu")));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); });
+
 // ---------- jobs ----------
 document.querySelectorAll("[data-job]").forEach((b) => {
   b.onclick = async () => {
+    closeMenus();
     const [kind, which, force] = b.dataset.job.split(":");
     const asking = which === "ids" ? `the ${state.ticked.size} ticked card${state.ticked.size === 1 ? "" : "s"}` : "every card with a page";
     const what = kind === "colors" ? "reading the colors" : "extraction";
@@ -558,6 +702,8 @@ $("stop").onclick = async () => {
   $("stop").disabled = true;
   try { await api("POST", "/api/job/stop", {}); await pollJob(); } catch (e) { alert(e.message); }
 };
+
+$("jobClose").onclick = () => { $("jobPanel").hidden = true; };
 
 function startPolling() { if (!state.poll) state.poll = setInterval(pollJob, 1000); }
 async function pollJob() {
@@ -588,7 +734,7 @@ function renderCardJob() {
 }
 function applyJob(job) {
   const previous = state.job; state.job = job;
-  $("jobPanel").hidden = false;
+  if (!previous || previous.state !== job.state || job.state === "running") $("jobPanel").hidden = false;
   $("jobLabel").textContent = job.label;
   const label = { running: "running", done: "finished", stopped: "stopped", failed: "failed" }[job.state];
   $("jobState").textContent = label; $("jobState").className = "chip " + ({ running: "info", done: "ok", stopped: "warn", failed: "bad" }[job.state]);
@@ -598,6 +744,8 @@ function applyJob(job) {
   $("chunkBar").hidden = !job.chunk; if (job.chunk) { $("chunkFill").style.width = (100 * job.chunk.done / job.chunk.total) + "%"; $("jobText").textContent += ` · part ${job.chunk.done} of ${job.chunk.total} sent to the model`; }
   $("jobCounts").textContent = Object.entries(job.counts).map(([k, v]) => `${v} ${k}`).join(" · ");
   $("stop").hidden = job.state !== "running"; $("stop").disabled = false;
+  $("jobClose").hidden = job.state === "running";
+  if (job.state === "failed" && previous && previous.state === "running") $("jobLog").open = true;
   const log = $("log"), stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
   for (const line of job.log) {
     log.append(h("div", { class: line.level }, h("span", { class: "t", text: String(line.t).padStart(6) + "s  " }), line.text));
@@ -1079,6 +1227,7 @@ $("publish").onclick = async (e) => {
   e.target.disabled = true;
   try {
     const p = await api("POST", "/api/publish");
+    $("publishResult").hidden = false;
     $("publishResult").textContent = `Catalog version ${p.version}: wrote ${p.rules} accepted rule${p.rules === 1 ? "" : "s"} on ${p.cards} card${p.cards === 1 ? "" : "s"} to ${p.file} (${p.publishedAt})` +
       (p.kept.length ? `. Kept as published, because the new rules would lose ${p.kept.reduce((n, c) => n + c.lost, 0)} published rule(s): ${p.kept.map((c) => `${c.id} (${c.status || "no status"})`).join(", ")}` : "");
   } catch (err) { alert(err.message); }
@@ -1094,9 +1243,10 @@ function showTab(name) {
   document.querySelectorAll("[data-tab]").forEach((el) => { el.hidden = el.dataset.tab !== name; });
   document.querySelectorAll("[data-tab-button]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tabButton === name)));
   $("drawer").hidden = true; $("drawer").dataset.bench = ""; state.open = null;
-  history.replaceState(null, "", name === "bench" ? "#benchmark" : location.pathname);
+  history.replaceState(null, "", { bench: "#benchmark", settings: "#settings" }[name] || location.pathname);
   if (name === "bench") loadBench().catch((e) => showResult($("benchResult"), false, e.message));
-  else renderRows();
+  else if (name === "catalog") renderRows();
+  window.scrollTo(0, 0);
 }
 document.querySelectorAll("[data-tab-button]").forEach((b) => { b.onclick = () => showTab(b.dataset.tabButton); });
 
@@ -1117,9 +1267,16 @@ function fillBenchSettings() {
   $("benchModel").value = s.model; $("benchChunk").value = s.chunkChars; $("benchFollowUps").value = String(s.followUps);
   $("benchMaxTokens").value = s.maxTokens; $("benchResponseMode").value = s.responseMode;
   $("benchTemperature").value = s.temperature ?? ""; $("benchExtra").value = s.extraBody; $("benchSuffix").value = s.promptSuffix;
+  renderBenchSummary();
   $("benchServer").textContent = `Server: ${s.baseUrl}${s.apiKeySet ? " · with its saved key" : ""} · reply-limit field ${s.tokenField} · time limit ${s.timeoutSeconds}s, from ${benchSource().name ? "the profile" : "the current settings"}.`;
 }
 $("benchSource").onchange = fillBenchSettings;
+function renderBenchSummary() {
+  const temp = $("benchTemperature").value.trim(), extra = $("benchExtra").value.trim(), suffix = $("benchSuffix").value.trim();
+  $("benchSummary").textContent = [`page text ${(+$("benchChunk").value).toLocaleString()}`, `follow-ups ${$("benchFollowUps").value === "true" ? "on" : "off"}`,
+    `reply limit ${$("benchMaxTokens").value}`, temp === "" ? "model's temperature" : `temperature ${temp}`, extra || null, suffix ? `"${suffix}"` : null].filter(Boolean).join(" · ");
+}
+$("benchMore").addEventListener("input", renderBenchSummary);
 
 function settingsText(run) {
   const s = run.settings;
@@ -1352,6 +1509,7 @@ $("benchUntick").onclick = () => { state.benchTicked.clear(); renderBench(); };
     await loadEverything();
     const { job } = await api("GET", "/api/job?since=0");
     if (location.hash === "#benchmark") showTab("bench");
+    else if (location.hash === "#settings") showTab("settings");
     if (job) { applyJob(job); if (job.state === "running") startPolling(); }
   } catch (e) { $("server").className = "pill bad"; $("server").textContent = "Can't reach the page's server: " + e.message; }
 })();

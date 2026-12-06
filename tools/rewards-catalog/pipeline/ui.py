@@ -1092,7 +1092,8 @@ class App:
                 "expected": sum(1 for want in wanted if not want.get("optional")), "optional": sum(1 for want in wanted if want.get("optional")),
                 "hasPage": card_id in cards and extract.has_page(card, state, self.paths.cache),
             })
-        saved_models = sorted({c.get("model") for c in (self.candidate(i) for i in expected) if c and c.get("model")})
+        saved_models = sorted({c.get("model") for c in (self.candidate(i) for i in expected)
+                               if c and c.get("model") and c.get("status") != "manual"})  # one typed in by hand, from before the model read every card
         runs = [{"id": SAVED_RUN, "label": "Saved results", "note": "what the Cards tab and the review use", "state": "done",
                  "model": ", ".join(saved_models) or None, "score": bench_score.score(self.paths.candidates, expected)}]
         metas = [meta for meta in (self._run_meta(f) for f in self.paths.bench_runs.glob("*")) if meta] if self.paths.bench_runs.exists() else []
