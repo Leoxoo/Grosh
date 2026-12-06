@@ -1581,6 +1581,21 @@ class LMStudioTests(unittest.TestCase):
         self.assertEqual((body["reasoning_effort"], body["max_tokens"], body["model"]), ("low", 123, "m"))
         self.assertEqual([m["content"] for m in body["messages"]], ["s", "find rates\n\n/no_think"])
 
+    def test_reasoning_is_sent_as_reasoning_effort_and_a_try_may_change_it(self):
+        calls = []
+
+        def urlopen(request, timeout):
+            calls.append(json.loads(request.data))
+            return io.BytesIO(json.dumps({"choices": [{"message": {"content": "{}"}}]}).encode())
+
+        client = extract.ChatServer("http://lm.test/v1", "m", urlopen=urlopen, reasoning_effort="none", extra_body={"top_p": 0.9})
+        client.complete([{"role": "user", "content": "find rates"}])
+        client.complete([{"role": "user", "content": "hi"}], free=True, extra_body={"reasoning_effort": "high"})
+        self.assertEqual([(b["reasoning_effort"], b["top_p"]) for b in calls], [("none", 0.9), ("high", 0.9)])
+        self.assertNotIn("reasoning_effort", self.client({"choices": [{"message": {"content": "{}"}}]})[0].extra_body)
+        with self.assertRaises(ValueError):
+            extract.ChatServer("http://x", "m", reasoning_effort="lots")
+
     def test_how_a_reply_ended_is_kept(self):
         client, _ = self.client({"choices": [{"finish_reason": "stop", "message": {"content": "{}"}}], "usage": {"completion_tokens": 2}})
         client.complete([])

@@ -984,6 +984,9 @@ RESPONSE_MODES = {
     "prompt": "send no format field: describe the shape in the prompt and read the reply",
 }
 TOKEN_FIELDS = ("max_tokens", "max_completion_tokens")  # newer OpenAI models want the second
+# How much a model reasons before it answers, sent as reasoning_effort (OpenAI's name, which LM Studio and vLLM take too).
+# "" sends nothing, so the model does what it does by default. Not every model honours it.
+REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high")
 
 
 class ServerHTTPError(OSError):
@@ -1002,23 +1005,26 @@ class ChatServer:
         self, base_url: str, model: str, timeout: float = DEFAULT_TIMEOUT, urlopen=urllib.request.urlopen,
         max_tokens: int = DEFAULT_MAX_TOKENS, extra_body: dict | None = None, prompt_suffix: str = "",
         api_key: str = "", response_mode: str = "json_schema", token_field: str = "max_tokens",
-        temperature: float | None = 0,
+        temperature: float | None = 0, reasoning_effort: str = "",
     ) -> None:
         if response_mode not in RESPONSE_MODES or token_field not in TOKEN_FIELDS:
             raise ValueError(f"response_mode must be one of {list(RESPONSE_MODES)} and token_field one of {list(TOKEN_FIELDS)}")
+        if reasoning_effort and reasoning_effort not in REASONING_EFFORTS:
+            raise ValueError(f"reasoning_effort must be one of {list(REASONING_EFFORTS)}, or empty for the model's default")
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.timeout = timeout
         self.urlopen = urlopen
         self.max_tokens = max_tokens
         # Two ways to steer a model without changing code: fields added to every request (for example
-        # {"reasoning_effort": "none"}) and a line added to the end of every prompt (for example "/no_think").
+        # {"top_p": 0.9}) and a line added to the end of every prompt (for example "/no_think").
         self.extra_body = extra_body or {}
         self.prompt_suffix = prompt_suffix.strip()
         self.api_key = api_key.strip()
         self.response_mode = response_mode
         self.token_field = token_field
         self.temperature = temperature
+        self.reasoning_effort = reasoning_effort
         self.last_meta: dict = {}  # how the latest reply ended: finish reason, tokens used, reasoning text
 
     def _request(self, url: str, data: bytes | None = None) -> urllib.request.Request:
@@ -1060,6 +1066,8 @@ class ChatServer:
         body: dict = {self.token_field: self.max_tokens}
         if self.temperature is not None:  # some models accept only their default
             body["temperature"] = self.temperature
+        if self.reasoning_effort:
+            body["reasoning_effort"] = self.reasoning_effort  # a try's own extra fields may still change it
         if free:
             pass
         elif self.response_mode == "tool":
@@ -1877,10 +1885,12 @@ def main() -> int:
     parser.add_argument("--chunk-chars", type=int, default=saved.get("chunkChars", CHUNK_CHARS), help="page text sent to the model at a time")
     parser.add_argument("--max-tokens", type=int, default=saved.get("maxTokens", DEFAULT_MAX_TOKENS), help="reply limit, including any reasoning")
     parser.add_argument("--timeout", type=int, default=saved.get("timeoutSeconds", DEFAULT_TIMEOUT), help="seconds to wait for one reply")
-    parser.add_argument("--extra-body", default=saved.get("extraBody", ""), metavar="JSON", help='fields added to every request, e.g. \'{"reasoning_effort": "none"}\'')
+    parser.add_argument("--extra-body", default=saved.get("extraBody", ""), metavar="JSON", help='fields added to every request, e.g. \'{"top_p": 0.9}\' (reasoning has --reasoning)')
     parser.add_argument("--prompt-suffix", default=saved.get("promptSuffix", ""), help='text added to the end of every prompt, e.g. "/no_think"')
     parser.add_argument("--response-mode", default=saved.get("responseMode", "json_schema"), choices=list(RESPONSE_MODES))
     parser.add_argument("--token-field", default=saved.get("tokenField", "max_tokens"), choices=TOKEN_FIELDS, help="name of the reply-limit field")
+    parser.add_argument("--reasoning", default=saved.get("reasoning", ""), choices=["", *REASONING_EFFORTS],
+                        help="how much the model reasons, sent as reasoning_effort (empty: the model's default)")
     parser.add_argument("--temperature", type=float, default=saved.get("temperature", 0), help="sampling temperature (omit with the page's settings if the model accepts only its default)")
     args = parser.parse_args()
     try:
@@ -1903,6 +1913,7 @@ def main() -> int:
         args.base_url, args.model, args.timeout, max_tokens=args.max_tokens, extra_body=extra_body,
         prompt_suffix=args.prompt_suffix, api_key=os.environ.get("LLM_API_KEY") or saved.get("apiKey", ""),
         response_mode=args.response_mode, token_field=args.token_field, temperature=args.temperature,
+        reasoning_effort=args.reasoning,
     )
 
     def ensure_server() -> None:

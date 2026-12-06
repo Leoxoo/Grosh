@@ -306,6 +306,7 @@ def main() -> int:
         args.base_url, args.model, args.timeout, max_tokens=saved.get("maxTokens", extract.DEFAULT_MAX_TOKENS),
         api_key=os.environ.get("LLM_API_KEY") or saved.get("apiKey", ""), response_mode=saved.get("responseMode", "json_schema"),
         token_field=saved.get("tokenField", "max_tokens"), temperature=saved.get("temperature", 0),
+        reasoning_effort=saved.get("reasoning", ""),
     )
     try:
         extract.check_server(client)

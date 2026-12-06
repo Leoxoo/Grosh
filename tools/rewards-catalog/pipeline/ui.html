@@ -46,6 +46,19 @@
   .row { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: end; }
   label { display: grid; gap: 5px; font-size: 12px; font-weight: 500; color: var(--muted); }
   .hint { font-size: 12px; font-weight: 400; color: var(--muted); }
+  /* a field's explanation, behind an (i) beside its name: shown on hover or keyboard focus, over the field's name */
+  label { position: relative; }
+  .label-text { display: inline-flex; align-items: center; gap: 6px; }
+  .tip { display: inline-grid; place-items: center; width: 16px; height: 16px; min-height: 0; padding: 0; border-radius: 50%;
+          border: 1px solid var(--line-strong); background: none; color: var(--muted); font: 600 10px/1 Georgia, serif; font-style: italic; cursor: help; }
+  .tip:hover:not(:disabled), .tip:focus-visible { color: var(--fg); border-color: var(--accent); }
+  .tip-sample { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--line-strong);
+                 font: italic 600 10px/1 Georgia, serif; vertical-align: 1px; }
+  .tip::after { content: attr(data-tip); position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); min-width: 230px; z-index: 30;
+                 padding: 9px 11px; border-radius: 8px; background: var(--fg); color: var(--bg); box-shadow: 0 8px 24px rgba(0,0,0,.25);
+                 font: 400 12.5px/1.45 system-ui, -apple-system, sans-serif; text-align: left; white-space: pre-line;
+                 opacity: 0; visibility: hidden; transition: opacity .12s; pointer-events: none; }
+  .tip:hover::after, .tip:focus-visible::after { opacity: 1; visibility: visible; }
   input, select, button, textarea { font: inherit; color: inherit; }
   input[type=text], input[type=number], input[type=password], input[type=search], select {
     background: var(--raised); border: 1px solid var(--line-strong); border-radius: 8px; padding: 7px 10px; min-width: 0; min-height: 34px; }
@@ -142,6 +155,7 @@
   .savebar { position: sticky; bottom: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px;
              background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
   .savebar .spacer { flex: 1; }
+  .savebar .result { flex: 1 0 100%; margin: 0; max-height: 40vh; overflow: auto; }
   .dirty { color: var(--warn); font-size: 13px; }
 
   /* the benchmark's settings for one run, folded under a summary */
@@ -311,10 +325,11 @@
     <details class="more" id="benchMore">
       <summary>Settings for this run: <b id="benchSummary"></b></summary>
       <div class="fields-grid">
-        <label>Page text per request<input type="number" id="benchChunk" min="1000" max="60000" step="500"><span class="hint">Characters sent to the model at a time</span></label>
-        <label>Reply limit (tokens)<input type="number" id="benchMaxTokens" min="200" max="32000" step="100"><span class="hint">Including any reasoning</span></label>
-        <label>Temperature<input type="number" id="benchTemperature" min="0" max="2" step="0.1"><span class="hint">Leave empty to use the model's own</span></label>
-        <label>Follow-ups<select id="benchFollowUps"><option value="true">On: ask about missed rate sentences</option><option value="false">Off: one pass per chunk</option></select></label>
+        <label>Reasoning<select id="benchReasoning"><option value="">Model's default</option><option value="none">Off</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+        <label>Temperature<input type="number" id="benchTemperature" min="0" max="2" step="0.1" placeholder="model's own"></label>
+        <label>Follow-ups<select id="benchFollowUps"><option value="true">On</option><option value="false">Off (faster)</option></select></label>
+        <label>Page text per request<input type="number" id="benchChunk" min="1000" max="60000" step="500"></label>
+        <label>Reply limit (tokens)<input type="number" id="benchMaxTokens" min="200" max="32000" step="100"></label>
         <label>Reply shape
           <select id="benchResponseMode">
             <option value="json_schema">Send the schema</option>
@@ -323,7 +338,7 @@
             <option value="prompt">Describe it in the prompt</option>
           </select></label>
         <label>Added to every prompt<input type="text" id="benchSuffix" spellcheck="false" autocomplete="off" placeholder="/no_think"></label>
-        <label class="wide">Extra request fields (JSON)<input type="text" id="benchExtra" spellcheck="false" autocomplete="off" placeholder='{"reasoning_effort": "none"}'></label>
+        <label class="wide">Extra request fields (JSON)<input type="text" id="benchExtra" spellcheck="false" autocomplete="off" placeholder='{"top_p": 0.9}'></label>
       </div>
       <p class="hint" id="benchServer" style="margin: 10px 0 0"></p>
     </details>
@@ -372,39 +387,37 @@
       </div>
       <p class="lede">Any OpenAI-compatible server, such as LM Studio. A profile keeps a server's address, key and model together, so switching servers is one click.</p>
       <div class="fields-grid two">
-        <label class="wide">Server address<input type="text" id="baseUrl" spellcheck="false" autocomplete="off" placeholder="http://localhost:1234/v1"><span class="hint">Ends in /v1</span></label>
+        <label class="wide">Server address<input type="text" id="baseUrl" spellcheck="false" autocomplete="off" placeholder="http://localhost:1234/v1"></label>
         <label>API key
-          <span class="key-line"><input type="password" id="apiKey" spellcheck="false" autocomplete="off" placeholder="none"><button id="clearKey" type="button" class="ghost" hidden>Remove</button></span>
-          <span class="hint">Only if the server needs one. It stays on this computer.</span></label>
+          <span class="key-line"><input type="password" id="apiKey" spellcheck="false" autocomplete="off" placeholder="none"><button id="clearKey" type="button" class="ghost" hidden>Remove</button></span></label>
         <label>Model
           <span class="key-line"><input type="text" id="model" list="models" spellcheck="false" autocomplete="off"><button id="refresh" type="button" class="ghost" title="Ask the server which models it has">Refresh</button></span>
-          <datalist id="models"></datalist>
-          <span class="hint">Pick one the server lists, or type its id</span></label>
+          <datalist id="models"></datalist></label>
       </div>
-      <div id="testResult" class="result" hidden></div>
     </section>
 
     <section class="panel" aria-labelledby="ask-h">
       <h2 id="ask-h">How the model is asked</h2>
-      <p class="lede">The defaults suit LM Studio. A model that reasons before answering can run out of reply tokens: raise the limit, or switch the reasoning off with the last two fields.</p>
+      <p class="lede">The defaults suit LM Studio. Point at the <span class="tip-sample">i</span> beside a setting to see what it does.</p>
       <div class="fields-grid">
-        <label>Page text per request<input type="number" id="chunkChars" min="1000" max="60000" step="500"><span class="hint">Characters sent at a time</span></label>
-        <label>Reply limit (tokens)<input type="number" id="maxTokens" min="200" max="32000" step="100"><span class="hint">Including any reasoning</span></label>
-        <label>Time limit per request<input type="number" id="timeoutSeconds" min="10" max="3600" step="10"><span class="hint">Seconds</span></label>
-        <label>Temperature<input type="number" id="temperature" min="0" max="2" step="0.1"><span class="hint">Leave empty to use the model's own</span></label>
+        <label>Reasoning<select id="reasoning"><option value="">Model's default</option><option value="none">Off</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+        <label>Temperature<input type="number" id="temperature" min="0" max="2" step="0.1" placeholder="model's own"></label>
         <label>Follow-ups
-          <select id="followUps"><option value="true">On: ask about missed rate sentences</option><option value="false">Off: one pass per chunk (faster)</option></select></label>
+          <select id="followUps"><option value="true">On</option><option value="false">Off (faster)</option></select></label>
+        <label>Page text per request<input type="number" id="chunkChars" min="1000" max="60000" step="500"></label>
+        <label>Reply limit (tokens)<input type="number" id="maxTokens" min="200" max="32000" step="100"></label>
+        <label>Time limit (seconds)<input type="number" id="timeoutSeconds" min="10" max="3600" step="10"></label>
         <label>Reply shape
           <select id="responseMode">
-            <option value="json_schema">Send the schema (LM Studio, OpenAI)</option>
-            <option value="tool">Call a function (servers without json_schema)</option>
+            <option value="json_schema">Send the schema</option>
+            <option value="tool">Call a function</option>
             <option value="json_object">Ask for a JSON object</option>
-            <option value="prompt">Describe it in the prompt only</option>
+            <option value="prompt">Describe it in the prompt</option>
           </select></label>
         <label>Reply-limit field
-          <select id="tokenField"><option value="max_tokens">max_tokens</option><option value="max_completion_tokens">max_completion_tokens (newer OpenAI models)</option></select></label>
+          <select id="tokenField"><option value="max_tokens">max_tokens</option><option value="max_completion_tokens">max_completion_tokens</option></select></label>
         <label>Added to every prompt<input type="text" id="promptSuffix" spellcheck="false" autocomplete="off" placeholder="/no_think"></label>
-        <label class="wide">Extra request fields (JSON)<input type="text" id="extraBody" spellcheck="false" autocomplete="off" placeholder='{"reasoning_effort": "low"}'></label>
+        <label class="wide">Extra request fields (JSON)<input type="text" id="extraBody" spellcheck="false" autocomplete="off" placeholder='{"top_p": 0.9}'></label>
       </div>
     </section>
 
@@ -419,7 +432,7 @@
       <p class="lede">Sends one chat request with the saved settings plus the fields here, and says how long it took, the tokens used and how much the model reasoned, so you can see whether a field changes anything.</p>
       <div class="row">
         <label style="flex: 2 1 320px">Prompt<input type="text" id="askPrompt" value="How many times does the letter r appear in the word strawberry? Think it through, then answer."></label>
-        <label style="flex: 1 1 220px">Extra fields for this try (JSON)<input type="text" id="askExtra" spellcheck="false" autocomplete="off" placeholder='{"thinking_budget_tokens": 64}'></label>
+        <label style="flex: 1 1 220px">Extra fields for this try (JSON)<input type="text" id="askExtra" spellcheck="false" autocomplete="off" placeholder='{"reasoning_effort": "high"}'></label>
         <button id="ask" type="button">Ask</button>
       </div>
       <div id="askResult" class="result" hidden></div>
@@ -428,6 +441,7 @@
     <p class="hint" style="margin: 0 4px">Saved in <span class="mono">cache/ui-settings.json</span>, which isn't committed and only you can read; the API key is never sent back to this page. Changing the model makes every card need extracting again, since results are kept per model.</p>
 
     <div class="savebar">
+      <div id="testResult" class="result" hidden></div>
       <span class="dirty" id="dirty" hidden>Unsaved changes</span>
       <span class="spacer"></span>
       <button id="test" type="button">Save and test the model</button>
@@ -503,7 +517,7 @@ $("deleteProfile").onclick = async () => {
 // ---------- model panel ----------
 function fillSettings(s) {
   $("browser").checked = !!s.browser;
-  for (const key of ["baseUrl", "model", "chunkChars", "maxTokens", "timeoutSeconds", "extraBody", "promptSuffix", "responseMode", "tokenField"]) $(key).value = s[key];
+  for (const key of ["baseUrl", "model", "chunkChars", "maxTokens", "timeoutSeconds", "extraBody", "promptSuffix", "responseMode", "tokenField", "reasoning"]) $(key).value = s[key] ?? "";
   $("followUps").value = String(s.followUps !== false);
   $("temperature").value = s.temperature ?? "";
   $("apiKey").value = ""; $("apiKey").placeholder = s.apiKeySet ? "saved: type to replace" : "none";
@@ -520,10 +534,14 @@ function readSettings() {
     extraBody: $("extraBody").value, promptSuffix: $("promptSuffix").value,
     responseMode: $("responseMode").value, tokenField: $("tokenField").value, browser: $("browser").checked, followUps: $("followUps").value === "true",
     temperature: $("temperature").value === "" ? null : Number($("temperature").value),
+    reasoning: $("reasoning").value,
     apiKey: $("apiKey").value,  // blank keeps the saved key
   };
 }
-function showResult(el, ok, text) { el.hidden = false; el.className = "result " + (ok ? "ok" : "bad"); el.textContent = text; }
+function showResult(el, ok, text) {
+  el.hidden = false; el.className = "result " + (ok ? "ok" : "bad"); el.textContent = text;
+  if (!el.closest("[hidden]")) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
 
 // All at once, so the cards don't wait for the model server to answer.
 const loadEverything = () => Promise.all([loadProfiles(), loadModels(), loadOverview()]);
@@ -1266,7 +1284,7 @@ function fillBenchSettings() {
   const s = benchSource().settings;
   $("benchModel").value = s.model; $("benchChunk").value = s.chunkChars; $("benchFollowUps").value = String(s.followUps);
   $("benchMaxTokens").value = s.maxTokens; $("benchResponseMode").value = s.responseMode;
-  $("benchTemperature").value = s.temperature ?? ""; $("benchExtra").value = s.extraBody; $("benchSuffix").value = s.promptSuffix;
+  $("benchTemperature").value = s.temperature ?? ""; $("benchReasoning").value = s.reasoning || ""; $("benchExtra").value = s.extraBody; $("benchSuffix").value = s.promptSuffix;
   renderBenchSummary();
   $("benchServer").textContent = `Server: ${s.baseUrl}${s.apiKeySet ? " · with its saved key" : ""} · reply-limit field ${s.tokenField} · time limit ${s.timeoutSeconds}s, from ${benchSource().name ? "the profile" : "the current settings"}.`;
 }
@@ -1274,7 +1292,8 @@ $("benchSource").onchange = fillBenchSettings;
 function renderBenchSummary() {
   const temp = $("benchTemperature").value.trim(), extra = $("benchExtra").value.trim(), suffix = $("benchSuffix").value.trim();
   $("benchSummary").textContent = [`page text ${(+$("benchChunk").value).toLocaleString()}`, `follow-ups ${$("benchFollowUps").value === "true" ? "on" : "off"}`,
-    `reply limit ${$("benchMaxTokens").value}`, temp === "" ? "model's temperature" : `temperature ${temp}`, extra || null, suffix ? `"${suffix}"` : null].filter(Boolean).join(" · ");
+    `reply limit ${$("benchMaxTokens").value}`, temp === "" ? "model's temperature" : `temperature ${temp}`,
+    $("benchReasoning").value ? `reasoning ${$("benchReasoning").value}` : "model's reasoning", extra || null, suffix ? `"${suffix}"` : null].filter(Boolean).join(" · ");
 }
 $("benchMore").addEventListener("input", renderBenchSummary);
 
@@ -1282,7 +1301,7 @@ function settingsText(run) {
   const s = run.settings;
   if (!s) return run.note || "";
   return [`page text ${(+s.chunkChars).toLocaleString()}`, `follow-ups ${s.followUps ? "on" : "off"}`, s.responseMode, `reply limit ${s.maxTokens}`,
-    s.temperature === null ? "no temperature" : `temperature ${s.temperature}`, s.extraBody || null, s.promptSuffix ? `suffix "${s.promptSuffix}"` : null,
+    s.temperature === null ? "no temperature" : `temperature ${s.temperature}`, s.reasoning ? `reasoning ${s.reasoning}` : null, s.extraBody || null, s.promptSuffix ? `suffix "${s.promptSuffix}"` : null,
     run.profile ? `profile ${run.profile}` : null].filter(Boolean).join(" · ");
 }
 const pct = (x) => (x === null || x === undefined ? "–" : x.toFixed(2));
@@ -1486,7 +1505,7 @@ function benchBody(ids) {
   const temp = $("benchTemperature").value.trim();
   return { profile: $("benchSource").value, model: $("benchModel").value.trim(), chunkChars: +$("benchChunk").value,
     followUps: $("benchFollowUps").value === "true", maxTokens: +$("benchMaxTokens").value, responseMode: $("benchResponseMode").value,
-    temperature: temp === "" ? "" : +temp, extraBody: $("benchExtra").value, promptSuffix: $("benchSuffix").value, label: $("benchLabel").value.trim(), ids };
+    temperature: temp === "" ? "" : +temp, reasoning: $("benchReasoning").value, extraBody: $("benchExtra").value, promptSuffix: $("benchSuffix").value, label: $("benchLabel").value.trim(), ids };
 }
 async function runBench(ids) {
   $("benchResult").hidden = true;
@@ -1501,6 +1520,40 @@ $("benchAll").onclick = () => runBench([]);
 $("benchTicked").onclick = () => runBench([...state.benchTicked]);
 $("benchTickAll").onclick = () => { state.bench.cards.filter((c) => c.hasPage).forEach((c) => state.benchTicked.add(c.id)); renderBench(); };
 $("benchUntick").onclick = () => { state.benchTicked.clear(); renderBench(); };
+
+// ---------- what each setting does ----------
+const TIPS = {
+  baseUrl: "The server's OpenAI-compatible address, ending in /v1. LM Studio's is http://localhost:1234/v1.",
+  apiKey: "Only if the server needs one. It's kept in cache/ui-settings.json on this computer, readable only by you, and never sent back to this page.",
+  model: "Pick one the server lists, or type its id. Results are kept per model, so choosing another makes every card need extracting again.",
+  reasoning: "How much the model thinks before it answers, sent as reasoning_effort.\nOff is fastest. Higher can read tricky pages better, but takes longer and spends reply tokens.\nModel's default sends nothing. Not every model obeys it: some Qwen models need /no_think in \"Added to every prompt\" instead. Try the model to see what yours does.",
+  temperature: "How much the model varies its answers. 0 gives the same answer every time, which suits reading rules.\nLeave it empty if the model accepts only its own default.",
+  followUps: "After reading the page in parts, ask again about each rate sentence no rule covers yet (up to 6 per card).\nFinds more rules, for more requests.",
+  chunkChars: "How much of a card's page goes into one request, in characters. A longer page is split into parts this size.\nSmaller parts are easier for a small model, but mean more requests.",
+  maxTokens: "The most tokens the model may write in one reply, reasoning included.\nIf a reasoning model stops before its answer, raise this or turn Reasoning down.",
+  timeoutSeconds: "How long to wait for one reply before giving up on it. A local model that is loading can take a minute.",
+  responseMode: "How the model is told to answer in the rules' JSON shape.\nSend the schema: LM Studio and OpenAI. Call a function: servers without json_schema. The other two: servers that support neither.",
+  tokenField: "The name the server wants for the reply limit. Newer OpenAI models want max_completion_tokens; most servers take max_tokens.",
+  promptSuffix: "Text added to the end of every prompt. Some models switch their reasoning off with a word here, such as /no_think for Qwen.",
+  extraBody: "Any other fields the server accepts, as a JSON object, sent with every request: for example {\"top_p\": 0.9}.\nThey're added to the settings above. Reasoning has its own setting, so it doesn't go here.",
+  askExtra: "Fields for this one try, added to the saved settings, and taking their place where they name the same field: try {\"reasoning_effort\": \"high\"} to compare.",
+  benchSource: "The settings this run starts from: the current ones, or a saved profile with its own server and key. Change any of them below for this run only.",
+  benchModel: "The model for this run. Nothing is saved: the Catalog keeps its own model.",
+};
+const TIP_FOR = { benchReasoning: "reasoning", benchTemperature: "temperature", benchFollowUps: "followUps", benchChunk: "chunkChars",
+  benchMaxTokens: "maxTokens", benchResponseMode: "responseMode", benchSuffix: "promptSuffix", benchExtra: "extraBody" };
+function addTips() {
+  for (const id of [...Object.keys(TIPS), ...Object.keys(TIP_FOR)]) {
+    const field = $(id), label = field && field.closest("label"), tip = TIPS[TIP_FOR[id] || id];
+    if (!label || label.querySelector(".tip") || !label.firstChild || label.firstChild.nodeType !== Node.TEXT_NODE) continue;
+    const name = label.firstChild.textContent.trim();
+    const text = h("span", { class: "label-text" }, name,
+      h("button", { type: "button", class: "tip", "data-tip": tip, "aria-label": `About ${name}: ${tip}`, text: "i", onclick: (e) => e.preventDefault() }));
+    label.replaceChild(text, label.firstChild);
+  }
+}
+addTips();
+window.addEventListener("hashchange", () => showTab({ "#benchmark": "bench", "#settings": "settings" }[location.hash] || "catalog"));
 
 // ---------- start ----------
 (async function start() {

@@ -102,10 +102,26 @@ class SettingsTests(AppCase):
             self.assertIn(message, payload["error"])
 
     def test_extra_fields_and_suffix_are_used_by_the_client(self):
-        self.app.save_settings({"extraBody": '{"reasoning_effort": "low"}', "promptSuffix": "/no_think", "maxTokens": 4000})
+        self.app.save_settings({"extraBody": '{"top_p": 0.9}', "reasoning": "low", "promptSuffix": "/no_think", "maxTokens": 4000})
         client = self.app.client()
-        self.assertEqual((client.extra_body, client.prompt_suffix, client.max_tokens), ({"reasoning_effort": "low"}, "/no_think", 4000))
+        self.assertEqual((client.extra_body, client.reasoning_effort, client.prompt_suffix, client.max_tokens),
+                         ({"top_p": 0.9}, "low", "/no_think", 4000))
         self.assertEqual(ui.default_settings()["maxTokens"], extract.DEFAULT_MAX_TOKENS)
+
+    def test_reasoning_in_the_extra_fields_becomes_the_reasoning_setting(self):
+        saved = self.app.save_settings({"extraBody": '{"reasoning_effort": "none", "top_p": 0.9}'})
+        self.assertEqual((saved["reasoning"], json.loads(saved["extraBody"])), ("none", {"top_p": 0.9}))
+        saved = self.app.save_settings({"reasoning": "", "extraBody": '{"reasoning_effort": "high"}'})
+        self.assertEqual((saved["reasoning"], saved["extraBody"]), ("high", ""))
+        kept = self.app.save_settings({"reasoning": "", "extraBody": '{"reasoning_effort": "xhigh"}'})  # one the choice doesn't know
+        self.assertEqual((kept["reasoning"], kept["extraBody"]), ("", '{"reasoning_effort": "xhigh"}'))
+
+    def test_reasoning_is_chosen_once(self):
+        for bad, message in (({"reasoning": "lots"}, "reasoning must be one of"),
+                             ({"reasoning": "low", "extraBody": '{"reasoning_effort": "high"}'}, "take reasoning_effort out")):
+            status, payload = self.app.handle("POST", "/api/settings", {}, bad)
+            self.assertEqual(status, 400, bad)
+            self.assertIn(message, payload["error"])
 
     def test_the_api_key_is_kept_private(self):
         public = self.app.save_settings({"apiKey": "secret-token-123"})

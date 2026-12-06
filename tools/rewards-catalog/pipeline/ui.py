@@ -67,8 +67,8 @@ _score_spec.loader.exec_module(bench_score)
 SAVED_RUN = "saved"  # the benchmark's name for cache/candidates: the results the Cards tab and the review use
 # The settings a benchmark run records (never the key), and those the Benchmark tab may set for one run.
 RUN_SETTINGS = ("baseUrl", "model", "chunkChars", "followUps", "maxTokens", "timeoutSeconds", "responseMode", "tokenField",
-                "temperature", "extraBody", "promptSuffix")
-RUN_OVERRIDES = ("model", "chunkChars", "followUps", "maxTokens", "responseMode", "temperature", "extraBody", "promptSuffix")
+                "temperature", "reasoning", "extraBody", "promptSuffix")
+RUN_OVERRIDES = ("model", "chunkChars", "followUps", "maxTokens", "responseMode", "temperature", "reasoning", "extraBody", "promptSuffix")
 # What an expected rule in bench/expected.json may say (PIPELINE.md, "The accuracy benchmark"); "optional" and "or" are about the rule.
 EXPECTED_FIELDS = {"categories", "categoriesAtLeast", "selection", "rate", "paysWith", "merchants", "capAmount", "capPeriod", "picks", "requires"}
 MAX_EXPECTED_RATE = 100
@@ -169,6 +169,7 @@ def default_settings() -> dict:
         "followUps": True,
         "browser": True,  # a page that is only a shell is loaded in headless Chromium (needs Playwright; see fetch.py)
         "temperature": 0,
+        "reasoning": "",  # reasoning_effort, or "" to send nothing (extract.REASONING_EFFORTS)
         "chunkChars": extract.CHUNK_CHARS,
         "maxTokens": extract.DEFAULT_MAX_TOKENS,
         "timeoutSeconds": extract.DEFAULT_TIMEOUT,
@@ -229,16 +230,25 @@ def clean_settings(raw: dict, current: dict) -> dict:
         merged["temperature"] = None  # leave it out of requests: some models accept only their default
     elif isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not 0 <= temperature <= 2:
         raise ValueError("temperature must be a number from 0 to 2, or empty to leave it out")
-    extra, suffix = merged["extraBody"], merged["promptSuffix"]
+    extra, suffix, reasoning = merged["extraBody"], merged["promptSuffix"], merged["reasoning"]
     if not isinstance(extra, str) or not isinstance(suffix, str) or len(suffix) > 500:
         raise ValueError("Extra request fields and the prompt suffix must be text (the suffix at most 500 characters)")
+    if reasoning not in ("", *extract.REASONING_EFFORTS):
+        raise ValueError(f"reasoning must be one of: {', '.join(extract.REASONING_EFFORTS)}, or empty for the model's default")
     if extra.strip():
         try:
             parsed = json.loads(extra)
         except ValueError as problem:
             raise ValueError(f"Extra request fields aren't valid JSON: {problem}") from problem
         if not isinstance(parsed, dict):
-            raise ValueError('Extra request fields must be a JSON object, like {"reasoning_effort": "low"}')
+            raise ValueError('Extra request fields must be a JSON object, like {"top_p": 0.9}')
+        if "reasoning_effort" in parsed:
+            if not reasoning and parsed["reasoning_effort"] in extract.REASONING_EFFORTS:
+                # From before Reasoning was a setting of its own: it becomes that, and leaves the extra fields.
+                merged["reasoning"] = parsed.pop("reasoning_effort")
+                extra = json.dumps(parsed) if parsed else ""
+            elif reasoning:
+                raise ValueError("Reasoning is chosen in its own setting: take reasoning_effort out of the extra fields")
     merged["baseUrl"], merged["model"] = url.strip().rstrip("/"), model.strip()
     merged["extraBody"], merged["promptSuffix"] = extra.strip(), suffix.strip()
     return merged
@@ -438,6 +448,7 @@ class App:
             s["baseUrl"], s["model"], s["timeoutSeconds"], urlopen=self.lm_urlopen, max_tokens=s["maxTokens"],
             extra_body=json.loads(s["extraBody"]) if s["extraBody"] else {}, prompt_suffix=s["promptSuffix"],
             api_key=s["apiKey"], response_mode=s["responseMode"], token_field=s["tokenField"], temperature=s["temperature"],
+            reasoning_effort=s["reasoning"],
         )
 
     def candidate(self, card_id: str) -> dict | None:
