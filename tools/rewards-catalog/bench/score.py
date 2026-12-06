@@ -63,14 +63,24 @@ def load_expected(path: Path = HERE / "expected.json") -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+FIELD_ORDER = ("categories", "categoriesAtLeast", "merchants", "selection", "rate", "paysWith", "picks", "capAmount", "capPeriod",
+               "requires", "or", "optional")
+
+
+def in_order(rule: dict) -> dict:
+    """A rule's fields in one order, whoever wrote it, so saving a rule unchanged changes nothing in the file."""
+    return {**{key: rule[key] for key in FIELD_ORDER if key in rule}, **{key: value for key, value in rule.items() if key not in FIELD_ORDER}}
+
+
 def dump_expected(expected: dict) -> str:
-    """expected.json as people write it: one card a key, one rule a line, so a diff shows each rule changed."""
+    """expected.json as people write it: one card a key, one rule a line (its fields in FIELD_ORDER), so a diff shows each
+    rule changed."""
     cards = []
     for card_id, wanted in expected.items():
         if not wanted:
             cards.append(f"  {json.dumps(card_id)}: []")
             continue
-        rules = ",\n".join(f"    {json.dumps(rule, ensure_ascii=False)}" for rule in wanted)
+        rules = ",\n".join(f"    {json.dumps(in_order(rule), ensure_ascii=False)}" for rule in wanted)
         cards.append(f"  {json.dumps(card_id)}: [\n{rules}\n  ]")
     return "{\n" + ",\n".join(cards) + "\n}\n"
 

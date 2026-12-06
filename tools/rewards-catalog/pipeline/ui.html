@@ -187,8 +187,33 @@
   .earn { width: 100%; border: 1px solid var(--line); border-radius: 8px; }
   .earn td, .earn th { padding: 8px 10px; } .earn tr.waiting td { opacity: .55; } .earn .rate { font-size: 18px; font-weight: 700; white-space: nowrap; }
   .fix { display: grid; gap: 10px; margin-top: 10px; padding: 10px 12px; background: var(--raised); border-radius: 8px; }
-  .fix .cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 10px; font-size: 13px; }
-  .fix .cats label, .fix .reqs label { display: flex; gap: 6px; align-items: center; font-weight: 400; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  button.toggle { border-radius: 999px; padding: 4px 12px; min-height: 30px; font-size: 13px; background: var(--panel); color: var(--muted); }
+  button.toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); font-weight: 600; }
+  button.toggle[aria-pressed="true"]::before { content: "✓ "; color: var(--accent); }
+  button.toggle.add { border-style: dashed; }
+  .seg { justify-self: start; display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); }
+  .seg button { border: 0; border-radius: 7px; min-height: 30px; padding: 4px 12px; background: transparent; color: var(--muted); font-size: 13px; }
+  .seg button:hover:not(:disabled) { border: 0; color: var(--fg); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+  .affix { display: inline-flex; align-items: center; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 8px; }
+  .affix:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .affix input[type=number], .affix input[type=text] { border: 0; background: transparent; outline: 0; }
+  .affix > span { padding: 0 10px; color: var(--muted); font-size: 13px; }
+  .switch { display: inline-flex; gap: 10px; align-items: center; cursor: pointer; font-size: 13px; }
+  .switch input { appearance: none; width: 36px; height: 20px; border-radius: 999px; background: var(--line-strong); position: relative; cursor: pointer; flex: none; margin: 0; transition: background .15s; }
+  .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch input:checked { background: var(--accent); } .switch input:checked::after { transform: translateX(16px); }
+  .rule-form { display: grid; gap: 14px; margin-top: 10px; padding: 16px; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; }
+  .rule-form .field { display: grid; grid-template-columns: 110px 1fr; gap: 6px 14px; align-items: start; }
+  .rule-form .field > .name { font-size: 13px; font-weight: 600; padding-top: 7px; }
+  .rule-form .field > div { display: grid; gap: 8px; min-width: 0; }
+  .rule-form .line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; }
+  .rule-form .readback { padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); font-size: 13px; }
+  .rule-form .readback strong { display: block; font-size: 15px; margin-top: 2px; }
+  .rule-form .foot { display: flex; gap: 8px; align-items: center; padding-top: 12px; border-top: 1px solid var(--line); }
+  @media (max-width: 640px) { .rule-form .field { grid-template-columns: 1fr; } .rule-form .field > .name { padding-top: 0; } }
+  .fix .reqs label { display: flex; gap: 6px; align-items: center; font-weight: 400; }
   .fix > label { display: grid; gap: 4px; font-weight: 600; font-size: 13px; }
   .fix textarea { width: 100%; min-height: 70px; font: 13px/1.4 var(--mono); }
   .fix .reqs { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
@@ -216,6 +241,7 @@
   <div class="end"><button type="button" id="server" class="pill" title="Open the model settings">checking the model server…</button></div>
 </header>
 
+<datalist id="paysWithList"><option value="Apple Pay"></option><option value="Google Pay"></option><option value="Samsung Pay"></option><option value="PayPal"></option></datalist>
 <main>
   <div id="restart" class="result bad" role="alert" hidden></div>
   <section class="panel" id="jobPanel" hidden aria-live="polite">
@@ -840,7 +866,7 @@ function ruleTerms(r) {
   return t.join("; ");
 }
 
-const REQUIRE_LABEL = { activation: "Activation", "issuer-booking": "Booking through the issuer", "preferred-rewards-tier": "Preferred Rewards membership" };
+const REQUIRE_LABEL = { activation: "Activation", "issuer-booking": "Booking through the issuer's travel site", "preferred-rewards-tier": "Preferred Rewards membership" };
 function ruleKind(r) {
   if (r.selection === "choose") return `You choose ${r.picks > 1 ? r.picks : "1"}`;
   if (r.selection === "top-spend") return "Your top category each cycle";
@@ -971,11 +997,12 @@ function reviewRule(cardId, x) {
 
 // The category checkboxes of the fix and add-rule forms, with "Add a category…": a category the catalog lacks is added to the
 // shared list (data/extra-categories.json), drawn at once and ticked. `values()` are the ticked ids.
-function categoryPicker(selected) {
+function categoryPicker(selected, onChange = () => {}) {
   const chosen = new Set(selected), box = h("div", {}), area = h("div", {});
-  const draw = () => fill(box, h("div", { class: "cats" }, state.overview.catalog.categories.map((c) =>
-    h("label", { title: c.help }, h("input", { type: "checkbox", value: c.id, checked: chosen.has(c.id),
-      onchange: (e) => (e.target.checked ? chosen.add(c.id) : chosen.delete(c.id)) }), c.label))));
+  const draw = () => fill(box, h("div", { class: "chips", role: "group", "aria-label": "Categories" },
+    state.overview.catalog.categories.map((c) => h("button", { type: "button", class: "toggle", title: c.help, "aria-pressed": String(chosen.has(c.id)),
+      onclick: (e) => { chosen.has(c.id) ? chosen.delete(c.id) : chosen.add(c.id); e.currentTarget.setAttribute("aria-pressed", String(chosen.has(c.id))); onChange(); } }, c.label)),
+    h("button", { type: "button", class: "toggle add", text: "+ New category", title: "Adds a category for every card", onclick: () => open() })));
   const open = () => {
     if (area.childNodes.length) return fill(area);
     const label = h("input", { type: "text", placeholder: "Pet stores", style: "width: 180px" });
@@ -986,7 +1013,7 @@ function categoryPicker(selected) {
       e.target.disabled = true; fill(error);
       try {
         const made = await api("POST", "/api/category", { label: label.value, words: words.value, help: help.value });
-        state.overview.catalog = made.catalog; chosen.add(made.id); draw(); fill(area);
+        state.overview.catalog = made.catalog; chosen.add(made.id); draw(); fill(area); onChange();
       } catch (err) { fill(error, h("div", { class: "result bad", text: err.message })); e.target.disabled = false; }
     };
     fill(area, h("div", { class: "fix" },
@@ -995,7 +1022,7 @@ function categoryPicker(selected) {
       error, h("div", { class: "row" }, h("button", { type: "button", class: "primary", text: "Add category", onclick: add }), h("button", { type: "button", text: "Cancel", onclick: () => fill(area) }))));
   };
   draw();
-  return { element: h("div", {}, box, h("div", { class: "row" }, h("button", { type: "button", text: "Add a category…", onclick: open })), area), values: () => [...chosen] };
+  return { element: h("div", {}, box, area), values: () => [...chosen] };
 }
 
 // The fields a person may fix on a rule (review.EDITABLE). The server checks the result against the quote.
@@ -1394,8 +1421,8 @@ function benchCell(run, c) {
 function expectedText(r) {
   const what = r.categories && r.categories.length ? `on ${labels(r.categories)}` : r.categoriesAtLeast ? `on at least ${labels(r.categoriesAtLeast)}`
     : r.merchants ? `only at ${r.merchants.join(", ")}` : r.paysWith ? `paid with ${r.paysWith}` : r.selection === "rotating" ? "on rotating categories" : "–";
-  const extra = [r.selection !== "fixed" ? r.selection : null, r.merchants && r.categories && r.categories.length ? `at ${r.merchants.join(", ")}` : null,
-    r.picks ? `${r.picks} pick${r.picks === 1 ? "" : "s"}` : null, r.capAmount ? `cap $${(+r.capAmount).toLocaleString()} a ${r.capPeriod}` : null,
+  const extra = [r.selection !== "fixed" && what !== "on rotating categories" ? r.selection : null, r.merchants && r.categories && r.categories.length ? `at ${r.merchants.join(", ")}` : null,
+    r.paysWith && !what.startsWith("paid with") ? `paid with ${r.paysWith}` : null, r.picks ? `${r.picks} pick${r.picks === 1 ? "" : "s"}` : null, r.capAmount ? `cap $${(+r.capAmount).toLocaleString()} a ${r.capPeriod}` : null,
     r.requires ? (r.requires.length ? `requires ${r.requires.join(", ")}` : "requires nothing") : null,
     r.or && r.or.length ? `${r.or.length} other reading${r.or.length === 1 ? "" : "s"}` : null].filter(Boolean);
   return `${num(r.rate)} ${what}${extra.length ? " · " + extra.join(" · ") : ""}`;
@@ -1410,49 +1437,82 @@ function modelRuleText(r) {
 
 // The form for an expected rule: what bench/expected.json may say about it. A field left empty isn't compared.
 function expectedForm(initial, save, cancel) {
-  const r = initial || { selection: "fixed", requires: [] }, cat = state.overview.catalog;
-  const picker = categoryPicker(r.categories || r.categoriesAtLeast || []);
-  const atLeast = h("input", { type: "checkbox", checked: !!r.categoriesAtLeast });
-  const selection = h("select", {}, ["fixed", "choose", "top-spend", "rotating"].map((v) => h("option", { value: v, text: v, selected: r.selection === v })));
-  const rate = h("input", { type: "number", min: "0", step: "any", value: r.rate ?? "", style: "width: 7em" });
-  const capAmount = h("input", { type: "number", min: "0", step: "any", value: r.capAmount ?? "", style: "width: 9em", placeholder: "none" });
-  const capPeriod = h("select", {}, h("option", { value: "", text: "–" }), cat.periods.map((v) => h("option", { value: v, text: v, selected: r.capPeriod === v })));
-  const checkReqs = h("input", { type: "checkbox", checked: "requires" in r });
-  const reqs = cat.requires.map((v) => h("input", { type: "checkbox", value: v, checked: (r.requires || []).includes(v) }));
-  const merchants = h("input", { type: "text", value: (r.merchants || []).join(", "), placeholder: "not compared", style: "width: 220px" });
-  const paysWith = h("input", { type: "text", value: r.paysWith || "", placeholder: "none", style: "width: 140px" });
-  const picks = h("input", { type: "number", min: "1", step: "1", value: r.picks ?? "", placeholder: "not compared", style: "width: 8em" });
-  const optional = h("input", { type: "checkbox", checked: !!r.optional });
-  const error = h("div", {});
+  const r = initial || { categories: [], selection: "fixed", requires: [] }, cat = state.overview.catalog, error = h("div", {});
+  const segmented = (options, value, onPick) => {
+    const box = h("div", { class: "seg", role: "group" });
+    const draw = (v) => fill(box, options.map(([key, label, title]) => h("button", { type: "button", text: label, title, "aria-pressed": String(key === v), onclick: () => { draw(key); onPick(key); } })));
+    draw(value); return box;
+  };
+  const field = (name, tip, ...kids) => h("div", { class: "field" }, h("span", { class: "name", title: tip || "" }, name), h("div", {}, ...kids));
+  const affix = (before, input, after) => h("span", { class: "affix" }, before ? h("span", { text: before }) : null, input, after ? h("span", { text: after }) : null);
+
+  let selection = r.selection || "fixed", requiresMode = !("requires" in r) ? "any" : r.requires.length ? "these" : "nothing";
+  const picker = categoryPicker(r.categories || r.categoriesAtLeast || [], () => update());
+  const atLeast = h("input", { type: "checkbox", checked: !!r.categoriesAtLeast, onchange: () => update() });
+  const rate = h("input", { type: "number", min: "0", step: "any", value: r.rate ?? "", style: "width: 6em", "aria-label": "Rate", oninput: () => update() });
+  const picks = h("input", { type: "number", min: "1", step: "1", value: r.picks ?? "", placeholder: "any", style: "width: 5em", "aria-label": "Picks", oninput: () => update() });
+  const capAmount = h("input", { type: "number", min: "0", step: "any", value: r.capAmount ?? "", placeholder: "no cap", style: "width: 8em", "aria-label": "Cap", oninput: () => update() });
+  const capPeriod = h("select", { "aria-label": "Cap period", onchange: () => update() }, cat.periods.map((v) => h("option", { value: v, text: v, selected: (r.capPeriod || "year") === v })));
+  const merchants = h("input", { type: "text", value: (r.merchants || []).join(", "), placeholder: "any merchant", style: "width: 100%", oninput: () => update() });
+  const paysWith = h("input", { type: "text", value: r.paysWith || "", placeholder: "any way", list: "paysWithList", style: "width: 14em", oninput: () => update() });
+  const reqs = new Set(r.requires || []);
+  const reqChips = h("div", { class: "chips" }, cat.requires.map((v) => h("button", { type: "button", class: "toggle", text: REQUIRE_LABEL[v] || v, title: v, "aria-pressed": String(reqs.has(v)),
+    onclick: (e) => { reqs.has(v) ? reqs.delete(v) : reqs.add(v); e.currentTarget.setAttribute("aria-pressed", String(reqs.has(v))); update(); } })));
+  const optional = h("input", { type: "checkbox", checked: !!r.optional, onchange: () => update() });
+  const listOnly = h("div", { class: "line" }, h("label", { class: "switch" }, atLeast, "At least these: the run's rule may name more"),
+    h("label", { class: "line" }, "Picks", picks));
+  const capLine = h("div", { class: "line" }, affix("up to $", capAmount), "a", capPeriod);
+  const readback = h("strong", {});
+
   const read = () => {
     const out = {}, cats = picker.values(), names = merchants.value.split(",").map((m) => m.trim()).filter(Boolean);
-    out[atLeast.checked ? "categoriesAtLeast" : "categories"] = cats;
+    const list = selection === "choose" || selection === "top-spend";
+    out[list && atLeast.checked && cats.length ? "categoriesAtLeast" : "categories"] = cats;
     if (names.length) out.merchants = names;
-    out.selection = selection.value;
+    out.selection = selection;
     out.rate = rate.value === "" ? null : +rate.value;
     if (paysWith.value.trim()) out.paysWith = paysWith.value.trim();
-    if (picks.value !== "") out.picks = +picks.value;
-    if (capAmount.value !== "") out.capAmount = +capAmount.value;
-    if (capPeriod.value) out.capPeriod = capPeriod.value;
-    if (checkReqs.checked) out.requires = reqs.filter((b) => b.checked).map((b) => b.value);
+    if (list && picks.value !== "") out.picks = +picks.value;
+    if (capAmount.value !== "") { out.capAmount = +capAmount.value; out.capPeriod = capPeriod.value; }
+    if (requiresMode !== "any") out.requires = requiresMode === "these" ? [...reqs] : [];
     if (optional.checked) out.optional = true;
     return out;
   };
-  return h("div", { class: "fix" },
-    h("label", {}, "Categories", picker.element),
-    h("label", { style: "display: flex; gap: 6px; align-items: center; font-weight: 400" }, atLeast, "At least these: the run's rule may list more (for choose and top-spend lists)"),
-    h("div", { class: "row" }, h("label", {}, "Selection ", selection), h("label", {}, "Rate ", rate), h("label", {}, "Cap ", capAmount), h("label", {}, "Cap period ", capPeriod), h("label", {}, "Picks ", picks)),
-    h("div", { class: "row" }, h("label", {}, "Only at merchants (comma separated) ", merchants), h("label", {}, "Paid with ", paysWith)),
-    h("div", { class: "reqs" }, h("label", {}, checkReqs, "Compare what it requires:"), cat.requires.map((v, i) => h("label", {}, reqs[i], v)),
-      h("span", { class: "small muted", text: "none ticked means it must require nothing" })),
-    h("label", { style: "display: flex; gap: 6px; align-items: center; font-weight: 400" }, optional, "Optional: right if found, not counted against recall when missed"),
+  const update = () => {
+    const list = selection === "choose" || selection === "top-spend";
+    listOnly.hidden = !list; picks.closest("label").hidden = selection !== "choose";
+    capPeriod.disabled = capAmount.value === "";
+    reqChips.hidden = requiresMode !== "these";
+    const rule = read();
+    readback.textContent = rule.rate ? expectedText(rule) + (rule.optional ? " · optional" : "") : "Give it a rate";
+  };
+
+  const form = h("div", { class: "rule-form" },
+    h("div", { class: "readback" }, "A run's rule counts as right when it is", readback,
+      h("span", { class: "small muted", text: "Fields left on \"any\" aren't compared." })),
+    field("Earns", "The rate: percent back, or points per dollar", h("div", { class: "line" }, affix("", rate, "% or ×"))),
+    field("Chosen how", "How the card decides where the rate applies",
+      segmented([["fixed", "Fixed", "Always the same categories"], ["choose", "Cardholder picks", "The cardholder picks from a list"],
+        ["top-spend", "Top spend", "Wherever the cardholder spends most"], ["rotating", "Rotating", "Changes each quarter"]], selection, (v) => { selection = v; update(); })),
+    field("On", "The run's rule must name exactly these categories (none ticked: no category, as for a rate only at certain merchants)", picker.element, listOnly),
+    field("Only at", "Each name must appear in one of the run's rule's merchants; empty: merchants aren't compared",
+      merchants, h("span", { class: "small muted", text: "Comma separated, as the page names them. For a rate only at a merchant, leave the categories empty." })),
+    field("Paid with", "A way of paying the rate needs, such as Apple Pay; empty: paying any way", h("div", { class: "line" }, paysWith)),
+    field("Cap", "The most spending the rate applies to", capLine),
+    field("Requires", "Whether to compare what the rate needs before it applies",
+      segmented([["any", "Any", "Not compared"], ["nothing", "Nothing", "The run's rule must require nothing"], ["these", "These", "The run's rule must require exactly the ones picked"]],
+        requiresMode, (v) => { requiresMode = v; update(); }), reqChips),
+    h("label", { class: "switch" }, optional, h("span", {}, h("strong", { text: "Optional" }), h("span", { class: "muted", text: ": right if a run finds it; not counted as missed if it doesn't" }))),
     error,
-    h("div", { class: "row" },
-      h("button", { type: "button", class: "primary", text: "Save to expected.json", onclick: async (e) => {
+    h("div", { class: "foot" },
+      h("button", { type: "button", class: "primary", text: initial ? "Save changes" : "Add rule", onclick: async (e) => {
         e.target.disabled = true; fill(error);
         try { await save(read()); } catch (err) { fill(error, h("div", { class: "result bad", text: err.message })); e.target.disabled = false; }
       } }),
-      h("button", { type: "button", text: "Cancel", onclick: cancel })));
+      h("button", { type: "button", text: "Cancel", onclick: cancel }),
+      h("span", { class: "small muted", style: "margin-left: auto", text: "Saved to bench/expected.json" })));
+  update();
+  return form;
 }
 
 async function openBenchCard(runId, cardId) {

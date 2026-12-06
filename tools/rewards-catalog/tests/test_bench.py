@@ -43,6 +43,12 @@ class ExpectedFileTests(unittest.TestCase):
         self.assertEqual(score.dump_expected(score.load_expected(BENCH / "expected.json")), text)
 
 
+    def test_a_rule_is_written_with_its_fields_in_one_order(self):
+        rule = {"optional": True, "rate": 3, "merchants": ["Nike"], "selection": "fixed", "categories": [], "requires": []}
+        self.assertEqual(score.dump_expected({"card": [rule]}),
+                         '{\n  "card": [\n    {"categories": [], "merchants": ["Nike"], "selection": "fixed", "rate": 3, "requires": [], "optional": true}\n  ]\n}\n')
+
+
 class MatchTests(unittest.TestCase):
     def test_or_allows_another_reading(self):
         want = {"categories": ["travel"], "selection": "fixed", "rate": 5, "or": [{"categories": ["hotels"]}]}
