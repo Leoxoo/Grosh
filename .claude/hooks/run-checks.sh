@@ -48,6 +48,8 @@
 #   note             the note waiting for the user's next message
 #   local-fix.diff   the full diff of the last local attempt that failed
 #   local-fixes.log  one line per local attempt: date, whether it fixed the tests, seconds, failure
+#   writable         written at every run, to learn whether the folder can be written; when it can't, the hook
+#                    tells the user the checks did not run, rather than reading back an old run's output
 # with the output of the last runs beside them (check.out, local-fix.out, local-fix.err and so on).
 
 attempt_limit=300 # The local attempt's cap, its tools/check rerun included.
@@ -86,7 +88,7 @@ git_path() {
 }
 
 state=$(git_path grosh-checks) && index=$(git_path index) && mkdir -p "$state" || exit 0
-exec 2>"$state/$mode.log"
+( : >>"$state/$mode.log" ) 2>/dev/null && exec 2>"$state/$mode.log"
 
 read_state() { cat "$state/$1" 2>/dev/null; }
 write_state() { printf '%s\n' "$2" >"$state/$1.new" && mv -f "$state/$1.new" "$state/$1"; }
@@ -128,6 +130,13 @@ tell_user() {
   printf '{"systemMessage":%s}\n' "$(json_string "$1")"
   exit 0
 }
+
+# Every run keeps its output in $state and reads the failure lines back from there, so where it can't write there (a
+# folder macOS stopped the app from writing to, say) a run would seem to fail with the last run's output. Say so instead.
+if ! write_state writable yes 2>/dev/null; then
+  [ "$mode" = stop ] && tell_user "The checks did not run: this session can't write to $state, where the Stop hook keeps the tests' output, so the changes were not tested. On macOS, see whether the app may still use this folder (System Settings, Privacy & Security, Files and Folders)."
+  exit 0
+fi
 
 timeout_tool=$(command -v timeout || command -v gtimeout)
 child=""
