@@ -61,6 +61,16 @@ import review  # noqa: E402
 
 PAGE = Path(__file__).with_name("ui.html")
 BENCH = Path(__file__).parent.parent / "bench"
+# The server keeps the code it started with; the page it serves is read then too, so the two always match.
+CODE = (*Path(__file__).parent.glob("*.py"), PAGE, BENCH / "score.py")
+RESTART = "This page server started before its code changed: stop it (Ctrl-C) and start it again."
+
+
+def code_stamp() -> float:
+    """When the page server's code last changed: a server older than its code may not know what the page asks."""
+    return max(f.stat().st_mtime for f in CODE if f.exists())
+
+
 _score_spec = importlib.util.spec_from_file_location("bench_score", BENCH / "score.py")
 bench_score = importlib.util.module_from_spec(_score_spec)
 _score_spec.loader.exec_module(bench_score)
@@ -351,6 +361,10 @@ class App:
         self._saved_file: tuple = (None, {})
         self._thread: threading.Thread | None = None
         self._bench_run: str | None = None  # the benchmark run the current job writes, if it is one
+        self.code_at_start, self.page = code_stamp(), PAGE.read_bytes()
+
+    def stale(self) -> bool:
+        return code_stamp() > self.code_at_start
 
     # --- reading the files -------------------------------------------------------------
 
@@ -502,7 +516,7 @@ class App:
                 summary[name] += count
             summary["colorsWaiting"] += row["color"]["waiting"]
         return {
-            "cards": rows, "summary": summary, "settings": public_settings(settings), "promptVersion": extract.PROMPT_VERSION,
+            "cards": rows, "summary": summary, "settings": public_settings(settings), "promptVersion": extract.PROMPT_VERSION, "restart": RESTART if self.stale() else None,
             "catalog": catalog_terms(),
             "job": self.job.snapshot(with_log=False) if self.job else None,
         }
@@ -1110,7 +1124,7 @@ class App:
         metas = [meta for meta in (self._run_meta(f) for f in self.paths.bench_runs.glob("*")) if meta] if self.paths.bench_runs.exists() else []
         for meta in sorted(metas, key=lambda m: m.get("startedAt", ""), reverse=True):
             runs.append({**meta, "score": bench_score.score(self.paths.bench_runs / meta["id"], expected)})
-        return {"cards": rows, "runs": runs, "sources": self._sources(), "promptVersion": extract.PROMPT_VERSION}
+        return {"cards": rows, "runs": runs, "sources": self._sources(), "promptVersion": extract.PROMPT_VERSION, "restart": RESTART if self.stale() else None}
 
     def bench_card(self, run_id: str, card_id: str) -> dict:
         """One card in one run: its expected rules and whether each was found, and the model's rules and whether each is right."""
@@ -1342,7 +1356,7 @@ class App:
                 return self.try_card(match.group(1))
             if match := re.fullmatch(r"/api/card/([\w.-]+)/recheck", path):
                 return self.recheck_card(match.group(1))
-        raise Problem("Not found", 404)
+        raise Problem(f"Not found. {RESTART}" if self.stale() else "Not found", 404)
 
 
 def catalog_terms() -> dict:
@@ -1379,7 +1393,7 @@ def make_handler(app: App):
                 return self._send(403, {"error": "Only local requests are accepted."})
             parsed = urlparse(self.path)
             if method == "GET" and parsed.path in ("/", "/index.html"):
-                return self._send(200, PAGE.read_bytes(), "text/html")
+                return self._send(200, app.page, "text/html")
             body: dict = {}
             if method == "POST":
                 if self.headers.get("X-Requested-With") != REQUEST_HEADER:

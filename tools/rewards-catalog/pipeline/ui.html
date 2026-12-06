@@ -217,6 +217,7 @@
 </header>
 
 <main>
+  <div id="restart" class="result bad" role="alert" hidden></div>
   <section class="panel" id="jobPanel" hidden aria-live="polite">
     <div class="top">
       <strong id="jobLabel"></strong>
@@ -472,6 +473,23 @@ const fill = (el, ...kids) => el.replaceChildren(...kids.flat(Infinity).filter((
 const chip = (text, kind) => h("span", { class: "chip" + (kind ? " " + kind : ""), text });
 const swatch = (color, title) => h("span", { class: "swatch" + (color ? "" : " none"), style: color ? `background: ${color}` : null, title: title || color || "no color: shown gray in the app" });
 
+// The address of the page a quote came from, made to scroll to the quote and mark it (a text fragment: browsers
+// that can't find the words, or don't know fragments, just open the page). Long quotes are found by their first and
+// last words, so a line the page splits or lays out differently in between doesn't stop the match.
+function quoteUrl(url, quote) {
+  if (!/^https?:\/\//.test(url || "")) return null;
+  const words = (quote || "").replace(/^[\s•·*▪◦-]+/, "").split(/\s+/).filter(Boolean);  // a list's bullet isn't the page's text
+  if (!words.length) return url;
+  const part = (list) => encodeURIComponent(list.join(" ").replace(/[.,;:!?)]+$/, "")).replace(/-/g, "%2D");
+  const text = words.length <= 10 ? part(words) : `${part(words.slice(0, 5))},${part(words.slice(-5))}`;
+  return `${url}${url.includes("#") ? "" : "#"}:~:text=${text}`;
+}
+const pageLink = (url, quote, text) => {
+  const href = quoteUrl(url, quote);
+  return href ? h("a", { href, target: "_blank", rel: "noopener noreferrer", text: text || url, title: "Opens the page at this quote, marked" }) : url || null;
+};
+const showRestart = (text) => { $("restart").hidden = !text; $("restart").textContent = text || ""; };
+
 async function api(method, path, body) {
   const res = await fetch(path, {
     method, headers: { "X-Requested-With": "rewards-ui", "Content-Type": "application/json" },
@@ -602,6 +620,7 @@ $("ask").onclick = async () => {
 async function loadOverview() {
   const data = await api("GET", "/api/overview");
   state.overview = data;
+  showRestart(data.restart);
   const s = data.summary;
   $("summary").textContent = `Extracting with ${data.settings.model}`;
   $("reviewSummary").textContent = `Only accepted rules are published: ${s.accept} accepted and ${s.reject} rejected so far. Open a card to review its rules.`;
@@ -941,7 +960,7 @@ function reviewRule(cardId, x) {
     h("p", { class: "said", text: "The page says" }),
     h("blockquote", { text: x.quote }),
     h("p", { class: "small", style: "margin: 6px 0 0" }, "Source: ",
-      /^https?:\/\//.test(x.url) ? h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer", text: x.url }) : x.url),
+      pageLink(x.url, x.quote)),
     h("div", { class: "actions" },
       Object.entries(DECISION).map(([value, d]) => h("button", { type: "button", class: value === "accept" && !x.decision ? "primary" : value === "reject" ? "danger" : "",
         disabled: x.decision === value && !x.edited, text: d.button, onclick: press(value) })),
@@ -1270,6 +1289,7 @@ document.querySelectorAll("[data-tab-button]").forEach((b) => { b.onclick = () =
 
 async function loadBench() {
   const data = await api("GET", "/api/bench");
+  showRestart(data.restart);
   const first = !state.bench;
   state.bench = data;
   const current = $("benchSource").value;
@@ -1469,6 +1489,7 @@ async function openBenchCard(runId, cardId) {
     return h("div", { class: "rule " + (x.right ? "accepted" : "rejected") },
       h("div", { class: "head" }, chip(x.right ? "right" : "matches nothing expected", x.right ? "ok" : "bad"), h("span", { class: "what", text: modelRuleText(x.rule) })),
       h("blockquote", { text: x.rule.evidence.quote }),
+      h("p", { class: "small", style: "margin: 6px 0 0" }, pageLink(x.rule.evidence.url, x.rule.evidence.quote, "See it on the page ↗")),
       x.rule.conditions.length ? h("ul", {}, x.rule.conditions.map((c) => h("li", { text: c }))) : null,
       x.right ? null : h("div", { class: "actions" },
         h("button", { type: "button", text: "Expect this", title: "Adds this rule to the expected rules, as it is", onclick: () => tryChange({ action: "expect", rule: x.rule }) }),
@@ -1479,7 +1500,8 @@ async function openBenchCard(runId, cardId) {
   fill(drawer,
     h("div", { class: "row", style: "justify-content: space-between; align-items: start" },
       h("div", {}, h("strong", { style: "font-size: 17px", text: d.card.name }),
-        h("div", { class: "small muted", text: `${d.card.issuer} · ${runName(d.run)}${cand && cand.model ? " · " + cand.model : ""}${cand && cand.promptVersion ? " · prompt " + cand.promptVersion : ""}` })),
+        h("div", { class: "small muted", text: `${d.card.issuer} · ${runName(d.run)}${cand && cand.model ? " · " + cand.model : ""}${cand && cand.promptVersion ? " · prompt " + cand.promptVersion : ""}` }),
+        d.card.sourceUrl ? h("div", { class: "small", style: "margin-top: 2px" }, pageLink(d.card.sourceUrl, "", d.card.sourceUrl + " ↗")) : null),
       h("button", { type: "button", text: "Close", onclick: () => { drawer.hidden = true; drawer.dataset.bench = ""; } })),
     cand ? h("div", { class: "row small", style: "margin-top: 8px" }, chip(cand.status, extractKind[cand.status] ?? ""),
       st ? h("span", { class: "muted", text: `${st.calls} calls · ${minutes(st.seconds)} · ${st.promptTokens.toLocaleString()} prompt tokens · ${st.replyTokens.toLocaleString()} reply tokens${cand.followUps ? ` · ${cand.followUps} follow-ups` : ""}` }) : null)

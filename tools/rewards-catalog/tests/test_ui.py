@@ -1107,6 +1107,20 @@ class ServerTests(AppCase):
         self.assertEqual(self.ask(base + "/api/job/stop", "POST", {"X-Requested-With": "rewards-ui"}, {})[0], 409)
         self.assertEqual(self.ask(base + "/api/overview", headers={"Host": "evil.example"})[0], 403)
 
+    def test_a_server_older_than_its_code_says_to_restart_it(self):
+        base = self.serve()
+        self.assertIsNone(self.app.handle("GET", "/api/overview", {}, {})[1]["restart"])
+        self.assertEqual(self.app.handle("GET", "/api/nothing", {}, {}), (404, {"error": "Not found"}))
+        served = self.ask(base + "/")[1]
+        with mock.patch.object(ui, "code_stamp", return_value=self.app.code_at_start + 60):  # the code was edited, or pulled
+            self.assertEqual(self.app.handle("GET", "/api/overview", {}, {})[1]["restart"], ui.RESTART)
+            self.paths.expected.write_text("{}", encoding="utf-8")
+            self.assertEqual(self.app.handle("GET", "/api/bench", {}, {})[1]["restart"], ui.RESTART)
+            status, payload = self.app.handle("POST", "/api/something-new", {}, {})
+            self.assertEqual((status, payload["error"]), (404, f"Not found. {ui.RESTART}"))
+            with mock.patch.object(ui.PAGE.__class__, "read_bytes", return_value=b"a newer page"):
+                self.assertEqual(self.ask(base + "/")[1], served)  # the page the server started with, which matches its API
+
     def test_host_names(self):
         self.assertEqual([ui.host_name(h) for h in ("localhost:8765", "127.0.0.1", "[::1]:8765", "evil.com:80")],
                          ["localhost", "127.0.0.1", "[::1]", "evil.com"])
