@@ -225,6 +225,11 @@
   a { color: var(--info); }
   .score { font-size: 16px; font-weight: 700; } .score small { font-size: 12px; font-weight: 400; color: var(--muted); }
   td.cell { cursor: pointer; white-space: nowrap; } td.cell:hover { background: var(--info-bg); }
+  td.cell.open { box-shadow: inset 0 0 0 2px var(--accent); }
+  /* the benchmark drawer's way between runs and cards */
+  .bench-nav { display: grid; gap: 8px; margin-top: 12px; padding: 10px 0; border-block: 1px solid var(--line); }
+  .bench-nav .seg button { display: inline-flex; gap: 6px; align-items: center; }
+  .bench-nav .seg button small { font-weight: 400; opacity: .8; }
   #benchRows tr { cursor: default; } #benchRows tr:hover { background: none; }
   .verdict { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); }
   @media (max-width: 760px) {
@@ -1413,7 +1418,7 @@ function benchCell(run, c) {
   const r = run.score.cards[c.id];
   if (!r || typeof r === "string") return h("td", { class: "small muted", text: "no result" });
   const [found, wanted] = r.recall.split("/").map(Number);
-  return h("td", { class: "cell", tabindex: "0", title: [r.missed.length ? "Missed: " + r.missed.join("; ") : null, r.wrong.length ? "Wrong: " + r.wrong.join("; ") : null].filter(Boolean).join("\n") || "Everything expected, nothing else",
+  return h("td", { class: "cell" + ($("drawer").dataset.bench === `${run.id}/${c.id}` ? " open" : ""), "data-bench": `${run.id}/${c.id}`, tabindex: "0", title: [r.missed.length ? "Missed: " + r.missed.join("; ") : null, r.wrong.length ? "Wrong: " + r.wrong.join("; ") : null].filter(Boolean).join("\n") || "Everything expected, nothing else",
                    onclick: () => openBenchCard(run.id, c.id), onkeydown: (e) => { if (e.key === "Enter") openBenchCard(run.id, c.id); } },
     h("div", { class: "stack" },
       chip(r.recall, found === wanted ? "ok" : found ? "warn" : "bad"),
@@ -1519,17 +1524,60 @@ function expectedForm(initial, save, cancel) {
   return form;
 }
 
-async function openBenchCard(runId, cardId) {
+// In the drawer: every run's result for this card, and the cards before and after it, so the table needn't be reached.
+function benchNav(runId, cardId) {
+  const data = state.bench; if (!data) return null;
+  const cards = data.cards, at = cards.findIndex((c) => c.id === cardId);
+  const step = (by) => { const next = cards[at + by]; if (next) openBenchCard(runId, next.id); };
+  const result = (run) => { const r = run.score.cards[cardId]; return !r || typeof r === "string" ? "no result" : r.recall + (r.wrong.length ? ` · ${r.wrong.length} wrong` : ""); };
+  return h("div", { class: "bench-nav" },
+    h("div", { class: "seg", role: "group", "aria-label": "Run" }, data.runs.map((run) =>
+      h("button", { type: "button", "aria-pressed": String(run.id === runId), title: [runName(run), when(run), run.model].filter(Boolean).join(" · "),
+                    onclick: () => { if (run.id !== runId) openBenchCard(run.id, cardId); } },
+        h("span", { text: runName(run) }), h("small", { text: result(run) })))),
+    h("div", { class: "row small", style: "gap: 8px; align-items: center" },
+      h("button", { type: "button", text: "← Previous card", disabled: at <= 0, onclick: () => step(-1) }),
+      h("button", { type: "button", text: "Next card →", disabled: at < 0 || at >= cards.length - 1, onclick: () => step(1) }),
+      h("span", { class: "muted", text: at >= 0 ? `Card ${at + 1} of ${cards.length} · ← and → keys too` : "" })));
+}
+const markOpenCell = () => document.querySelectorAll("#benchRows td.cell").forEach((td) => td.classList.toggle("open", td.dataset.bench === $("drawer").dataset.bench));
+const closeBenchCard = () => { $("drawer").hidden = true; $("drawer").dataset.bench = ""; markOpenCell(); };
+document.addEventListener("keydown", (e) => {
+  const open = $("drawer").dataset.bench; if (!open || $("drawer").hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.closest("input, select, textarea, [contenteditable]")) return;
+  if (e.key === "Escape") return closeBenchCard();
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  const [runId, cardId] = open.split("/"), cards = state.bench ? state.bench.cards : [];
+  const next = cards[cards.findIndex((c) => c.id === cardId) + (e.key === "ArrowRight" ? 1 : -1)];
+  if (next) { e.preventDefault(); openBenchCard(runId, next.id); }
+});
+
+// What an expected-rule change did to every run's score: a change can move the counts and leave the rounded score as it was.
+function scoreChanges(before, after) {
+  const text = (t) => `recall ${pct(t.recall)} (${t.found}/${t.expected}), precision ${pct(t.precision)} (${t.precise}/${t.accepted})`;
+  return after.runs.map((run) => {
+    const was = before.runs.find((r) => r.id === run.id); if (!was) return null;
+    const a = was.score.totals, b = run.score.totals;
+    const same = a.found === b.found && a.expected === b.expected && a.precise === b.precise && a.accepted === b.accepted;
+    return `${runName(run)}: ${same ? "unchanged, " + text(b) : text(a) + " → " + text(b)}`;
+  }).filter(Boolean);
+}
+
+async function openBenchCard(runId, cardId, note = null) {
   const drawer = $("drawer"), scroll = drawer.dataset.bench === `${runId}/${cardId}` ? drawer.scrollTop : 0;
-  drawer.hidden = false; drawer.dataset.bench = `${runId}/${cardId}`;
+  drawer.hidden = false; drawer.dataset.bench = `${runId}/${cardId}`; markOpenCell();
   if (!scroll) drawer.replaceChildren(h("p", { class: "muted", text: "Loading…" }));
   let d;
   try { d = await api("GET", `/api/bench/${encodeURIComponent(runId)}/${encodeURIComponent(cardId)}`); } catch (e) { drawer.replaceChildren(h("p", { text: e.message })); return; }
-  const cand = d.candidate, st = cand && cand.stats, problem = h("div", {}), formArea = h("div", {});
+  const cand = d.candidate, st = cand && cand.stats, formArea = h("div", {});
+  const problem = h("div", {}, note && note.length ? h("div", { class: "result ok small" }, h("strong", { text: "Saved. Scores now:" }), h("ul", { style: "margin: 4px 0 0" }, note.map((line) => h("li", { text: line })))) : null);
   // Every change goes to bench/expected.json; then the card and the scores are read again.
   const change = async (body) => {
+    const before = state.bench;
     await api("POST", "/api/bench/expected", { card: cardId, ...body });
-    await openBenchCard(runId, cardId); loadBench().catch(() => {});
+    let lines = null;
+    try { await loadBench(); if (before) lines = scoreChanges(before, state.bench); } catch { /* the card still shows; the table catches up later */ }
+    await openBenchCard(runId, cardId, lines);
   };
   const tryChange = async (body) => { fill(problem); try { await change(body); } catch (e) { fill(problem, h("div", { class: "result bad", text: e.message })); } };
   const expectedRow = (e, i) => {
@@ -1566,7 +1614,8 @@ async function openBenchCard(runId, cardId) {
       h("div", {}, h("strong", { style: "font-size: 17px", text: d.card.name }),
         h("div", { class: "small muted", text: `${d.card.issuer} · ${runName(d.run)}${cand && cand.model ? " · " + cand.model : ""}${cand && cand.promptVersion ? " · prompt " + cand.promptVersion : ""}` }),
         d.card.sourceUrl ? h("div", { class: "small", style: "margin-top: 2px" }, pageLink(d.card.sourceUrl, "", d.card.sourceUrl + " ↗")) : null),
-      h("button", { type: "button", text: "Close", onclick: () => { drawer.hidden = true; drawer.dataset.bench = ""; } })),
+      h("button", { type: "button", text: "Close", onclick: closeBenchCard })),
+    benchNav(runId, cardId),
     cand ? h("div", { class: "row small", style: "margin-top: 8px" }, chip(cand.status, extractKind[cand.status] ?? ""),
       st ? h("span", { class: "muted", text: `${st.calls} calls · ${minutes(st.seconds)} · ${st.promptTokens.toLocaleString()} prompt tokens · ${st.replyTokens.toLocaleString()} reply tokens${cand.followUps ? ` · ${cand.followUps} follow-ups` : ""}` }) : null)
       : h("p", { class: "muted", text: "This run has no result for this card." }),
