@@ -188,9 +188,13 @@
   .earn td, .earn th { padding: 8px 10px; } .earn tr.waiting td { opacity: .55; } .earn .rate { font-size: 18px; font-weight: 700; white-space: nowrap; }
   .fix { display: grid; gap: 10px; margin-top: 10px; padding: 10px 12px; background: var(--raised); border-radius: 8px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  button.toggle { border-radius: 999px; padding: 4px 12px; min-height: 30px; font-size: 13px; background: var(--panel); color: var(--muted); }
+  /* A toggle is as wide ticked as not: the check sits in its padding, and an invisible bold copy of the label (data-label)
+     sets the width the bold text needs. */
+  button.toggle { position: relative; display: inline-flex; flex-direction: column; justify-content: center; align-items: center;
+                  border-radius: 999px; padding: 4px 22px; min-height: 30px; font-size: 13px; background: var(--panel); color: var(--muted); }
+  button.toggle::after { content: attr(data-label); font-weight: 600; height: 0; overflow: hidden; visibility: hidden; }
   button.toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); font-weight: 600; }
-  button.toggle[aria-pressed="true"]::before { content: "✓ "; color: var(--accent); }
+  button.toggle[aria-pressed="true"]::before { content: "✓"; position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--accent); }
   button.toggle.add { border-style: dashed; }
   .seg { justify-self: start; display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); }
   .seg button { border: 0; border-radius: 7px; min-height: 30px; padding: 4px 12px; background: transparent; color: var(--muted); font-size: 13px; }
@@ -1000,7 +1004,7 @@ function reviewRule(cardId, x) {
 function categoryPicker(selected, onChange = () => {}) {
   const chosen = new Set(selected), box = h("div", {}), area = h("div", {});
   const draw = () => fill(box, h("div", { class: "chips", role: "group", "aria-label": "Categories" },
-    state.overview.catalog.categories.map((c) => h("button", { type: "button", class: "toggle", title: c.help, "aria-pressed": String(chosen.has(c.id)),
+    state.overview.catalog.categories.map((c) => h("button", { type: "button", class: "toggle", title: c.help, "data-label": c.label, "aria-pressed": String(chosen.has(c.id)),
       onclick: (e) => { chosen.has(c.id) ? chosen.delete(c.id) : chosen.add(c.id); e.currentTarget.setAttribute("aria-pressed", String(chosen.has(c.id))); onChange(); } }, c.label)),
     h("button", { type: "button", class: "toggle add", text: "+ New category", title: "Adds a category for every card", onclick: () => open() })));
   const open = () => {
@@ -1456,7 +1460,7 @@ function expectedForm(initial, save, cancel) {
   const merchants = h("input", { type: "text", value: (r.merchants || []).join(", "), placeholder: "any merchant", style: "width: 100%", oninput: () => update() });
   const paysWith = h("input", { type: "text", value: r.paysWith || "", placeholder: "any way", list: "paysWithList", style: "width: 14em", oninput: () => update() });
   const reqs = new Set(r.requires || []);
-  const reqChips = h("div", { class: "chips" }, cat.requires.map((v) => h("button", { type: "button", class: "toggle", text: REQUIRE_LABEL[v] || v, title: v, "aria-pressed": String(reqs.has(v)),
+  const reqChips = h("div", { class: "chips" }, cat.requires.map((v) => h("button", { type: "button", class: "toggle", text: REQUIRE_LABEL[v] || v, "data-label": REQUIRE_LABEL[v] || v, title: v, "aria-pressed": String(reqs.has(v)),
     onclick: (e) => { reqs.has(v) ? reqs.delete(v) : reqs.add(v); e.currentTarget.setAttribute("aria-pressed", String(reqs.has(v))); update(); } })));
   const optional = h("input", { type: "checkbox", checked: !!r.optional, onchange: () => update() });
   const listOnly = h("div", { class: "line" }, h("label", { class: "switch" }, atLeast, "At least these: the run's rule may name more"),
