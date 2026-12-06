@@ -8,6 +8,7 @@ from pathlib import Path
 
 import extract
 import fetch
+import ui
 
 BENCH = Path(__file__).parent.parent / "bench"
 _spec = importlib.util.spec_from_file_location("score", BENCH / "score.py")
@@ -35,6 +36,11 @@ class ExpectedFileTests(unittest.TestCase):
                         self.assertIn(category, extract.CATEGORIES, card_id)
                 self.assertIn(want["selection"], extract.SELECTIONS, card_id)
                 self.assertTrue("categories" in want or "categoriesAtLeast" in want, card_id)
+                self.assertIsNone(ui.check_expected_rule(want), (card_id, want))  # what the page's editor would accept
+
+    def test_the_file_keeps_its_layout_when_saved(self):
+        text = (BENCH / "expected.json").read_text(encoding="utf-8")
+        self.assertEqual(score.dump_expected(score.load_expected(BENCH / "expected.json")), text)
 
 
 class MatchTests(unittest.TestCase):

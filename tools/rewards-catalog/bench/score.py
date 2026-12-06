@@ -62,6 +62,41 @@ def load_expected(path: Path = HERE / "expected.json") -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def dump_expected(expected: dict) -> str:
+    """expected.json as people write it: one card a key, one rule a line, so a diff shows each rule changed."""
+    cards = []
+    for card_id, wanted in expected.items():
+        if not wanted:
+            cards.append(f"  {json.dumps(card_id)}: []")
+            continue
+        rules = ",\n".join(f"    {json.dumps(rule, ensure_ascii=False)}" for rule in wanted)
+        cards.append(f"  {json.dumps(card_id)}: [\n{rules}\n  ]")
+    return "{\n" + ",\n".join(cards) + "\n}\n"
+
+
+def from_rule(rule: dict) -> dict:
+    """An expected rule that a candidate's rule matches, as a person would write it: what the rule says, its
+    requirements (none is a requirement too), and its cap, merchants, way of paying and picks when it has them."""
+    expected = {"categories": sorted(rule["categories"]), "selection": rule["selection"], "rate": rule["rate"]}
+    for field in ("capAmount", "capPeriod", "paysWith", "picks"):
+        if rule.get(field) is not None:
+            expected[field] = rule[field]
+    if rule.get("merchants"):
+        expected["merchants"] = list(rule["merchants"])
+    expected["requires"] = sorted(rule.get("requires") or [])
+    return expected
+
+
+def reading(base: dict, rule: dict) -> dict:
+    """The fields that make `rule` match `base` as another reading of it (its "or"): every field the rule's
+    expectation gives differently, plus no cap, merchants or picks where the base asks for them and the rule has none."""
+    other = {**{"capAmount": None, "capPeriod": None, "picks": None, "merchants": [], "paysWith": None}, **from_rule(rule)}
+    if "categoriesAtLeast" in base:
+        other["categoriesAtLeast"] = other.pop("categories")
+    return {key: value for key, value in other.items()
+            if base.get(key) != value and (key in base or value not in (None, []))}
+
+
 def compare(wanted: list[dict], candidate: dict) -> dict:
     """One card's candidate against its expected rules: each expected rule with whether a rule matched it, and each of
     the model's rules with whether it matched an expected one."""

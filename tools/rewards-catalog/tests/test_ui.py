@@ -1173,6 +1173,55 @@ class BenchTests(AppCase):
         self.assertEqual(len(self.app.bench_overview()["runs"]), 1)
         self.assertEqual(self.app.handle("GET", "/api/bench/../x", {}, {})[0], 404)
 
+    def edit(self, **body) -> tuple[int, dict]:
+        return self.app.handle("POST", "/api/bench/expected", {}, {"card": "bank-a", **body})
+
+    def expected(self) -> list:
+        return json.loads(self.paths.expected.read_text())["bank-a"]
+
+    def test_expected_rules_can_be_added_changed_made_optional_and_removed(self):
+        dining = {"categories": ["dining"], "selection": "fixed", "rate": 3}
+        status, _ = self.edit(action="add", rule={"categories": ["gas"], "selection": "fixed", "rate": 2, "capAmount": 6000, "capPeriod": "year"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.expected()[2]["capAmount"], 6000)
+        self.assertEqual(self.edit(action="update", index=0, was=dining, rule={**dining, "rate": 4})[0], 200)
+        self.assertEqual(self.expected()[0]["rate"], 4)
+        self.assertEqual(self.edit(action="update", index=0, was=dining, rule=dining)[0], 409)  # it says 4 now
+        self.edit(action="optional", index=1, optional=True)
+        self.assertTrue(self.expected()[1]["optional"])
+        self.edit(action="optional", index=1, optional=False)
+        self.assertNotIn("optional", self.expected()[1])
+        self.edit(action="remove", index=2)
+        self.assertEqual(len(self.expected()), 2)
+        text = self.paths.expected.read_text()
+        self.assertIn('\n    {"categories": ["dining"], "selection": "fixed", "rate": 4},\n', text)  # one rule a line
+
+    def test_a_models_rule_can_become_expected_or_another_reading(self):
+        found = {"categories": ["hotels"], "selection": "fixed", "rate": 3, "requires": [], "merchants": [], "capAmount": None}
+        self.assertEqual(self.edit(action="reading", index=0, rule=found)[0], 200)
+        self.assertEqual(self.expected()[0]["or"], [{"categories": ["hotels"]}])
+        self.assertEqual(self.edit(action="reading", index=0, rule=found)[0], 400)  # it matches already
+        self.assertEqual(self.edit(action="update", index=0, rule={"categories": ["dining"], "selection": "fixed", "rate": 3.5})[0], 200)
+        self.assertEqual(self.expected()[0]["or"], [{"categories": ["hotels"]}])  # the form keeps the other readings
+        self.edit(action="remove-reading", index=0, reading=0)
+        self.assertNotIn("or", self.expected()[0])
+        self.assertEqual(self.edit(action="expect", rule={**found, "categories": ["travel"]})[0], 200)
+        self.assertEqual(self.expected()[2], {"categories": ["travel"], "selection": "fixed", "rate": 3, "requires": []})
+        self.assertEqual(self.edit(action="expect", rule={**found, "categories": ["travel"]})[0], 400)
+
+    def test_a_bad_expected_rule_saves_nothing(self):
+        before = self.paths.expected.read_text()
+        for rule, words in [({"categories": ["pets"], "selection": "fixed", "rate": 3}, "catalog categories"),
+                            ({"categories": ["dining"], "selection": "fixed", "rate": 0}, "rate"),
+                            ({"categories": ["dining"], "selection": "fixed", "rate": 3, "capPeriod": "week"}, "capPeriod"),
+                            ({"categories": ["dining"], "selection": "fixed", "rate": 3, "quote": "x"}, "unknown"),
+                            ({"selection": "fixed", "rate": 3}, "one of the two")]:
+            status, reply = self.edit(action="add", rule=rule)
+            self.assertEqual(status, 400, rule)
+            self.assertIn(words, reply["error"])
+        self.assertEqual(self.edit(card="zed-c", action="add", rule={})[0], 404)
+        self.assertEqual(self.paths.expected.read_text(), before)
+
     def test_a_run_whose_server_stopped_shows_as_interrupted(self):
         folder = self.paths.bench_runs / "2026-12-01T10-00-00-m"
         fetch.write_json(folder / "run.json", {"id": folder.name, "state": "running", "startedAt": "2026-12-01T10:00:00", "model": "m"})

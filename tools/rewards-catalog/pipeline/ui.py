@@ -69,6 +69,59 @@ SAVED_RUN = "saved"  # the benchmark's name for cache/candidates: the results th
 RUN_SETTINGS = ("baseUrl", "model", "chunkChars", "followUps", "maxTokens", "timeoutSeconds", "responseMode", "tokenField",
                 "temperature", "extraBody", "promptSuffix")
 RUN_OVERRIDES = ("model", "chunkChars", "followUps", "maxTokens", "responseMode", "temperature", "extraBody", "promptSuffix")
+# What an expected rule in bench/expected.json may say (PIPELINE.md, "The accuracy benchmark"); "optional" and "or" are about the rule.
+EXPECTED_FIELDS = {"categories", "categoriesAtLeast", "selection", "rate", "paysWith", "merchants", "capAmount", "capPeriod", "picks", "requires"}
+MAX_EXPECTED_RATE = 100
+
+
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def check_expected_rule(rule, reading: bool = False) -> str | None:
+    """Why an expected rule (or, with `reading`, one of its "or" readings: only the fields that differ) can't be saved."""
+    if not isinstance(rule, dict) or not rule:
+        return "a rule is a set of fields"
+    unknown = set(rule) - EXPECTED_FIELDS - (set() if reading else {"optional", "or"})
+    if unknown:
+        return f"unknown field(s): {', '.join(sorted(unknown))}"
+    if not reading:
+        if "selection" not in rule or "rate" not in rule:
+            return "a rule needs a selection and a rate"
+        if ("categories" in rule) == ("categoriesAtLeast" in rule):
+            return "give its categories, or the categories it has at least: one of the two"
+    for key in ("categories", "categoriesAtLeast"):
+        if key in rule:
+            if not isinstance(rule[key], list) or any(c not in extract.CATEGORIES for c in rule[key]):
+                return f"{key} must list catalog categories"
+    if "categoriesAtLeast" in rule and not rule["categoriesAtLeast"]:
+        return "categoriesAtLeast needs at least one category"
+    if "selection" in rule and rule["selection"] not in extract.SELECTIONS:
+        return f"selection must be one of: {', '.join(extract.SELECTIONS)}"
+    if "rate" in rule and not (_number(rule["rate"]) and 0 < rule["rate"] <= MAX_EXPECTED_RATE):
+        return f"the rate must be a number above 0 and up to {MAX_EXPECTED_RATE}"
+    if rule.get("capAmount") is not None and not (_number(rule["capAmount"]) and rule["capAmount"] > 0):
+        return "a cap is an amount above 0"
+    if rule.get("capPeriod") is not None and rule["capPeriod"] not in extract.PERIOD_WORDS:
+        return f"capPeriod must be one of: {', '.join(extract.PERIOD_WORDS)}"
+    if rule.get("picks") is not None and (isinstance(rule["picks"], bool) or not isinstance(rule["picks"], int) or rule["picks"] < 1):
+        return "picks is a whole number from 1"
+    if "requires" in rule and (not isinstance(rule["requires"], list) or any(r not in extract.REQUIRES for r in rule["requires"])):
+        return f"requires lists any of: {', '.join(extract.REQUIRES)}"
+    if "merchants" in rule and (not isinstance(rule["merchants"], list) or any(not isinstance(m, str) or not m.strip() for m in rule["merchants"])):
+        return "merchants is a list of names"
+    if rule.get("paysWith") is not None and (not isinstance(rule["paysWith"], str) or not rule["paysWith"].strip()):
+        return "paysWith is the name of a way to pay"
+    if "optional" in rule and not isinstance(rule["optional"], bool):
+        return "optional is true or false"
+    if "or" in rule:
+        if not isinstance(rule["or"], list) or not rule["or"]:
+            return "or lists other readings"
+        for other in rule["or"]:
+            problem = check_expected_rule(other, reading=True)
+            if problem:
+                return f"a reading in or: {problem}"
+    return None
 DEFAULT_PORT = 8765
 LOG_LIMIT = 2000
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
@@ -1069,6 +1122,72 @@ class App:
             result["rejected"] = candidate.get("rejected", [])
         return result
 
+    def edit_expected(self, body: dict) -> dict:
+        """Change one benchmark card's expected rules in bench/expected.json, which is committed like any input. Each change
+        names the rule by its place and, as `was`, by what it said when the page read it, so a rule edited in the file
+        meanwhile isn't overwritten. The checks are the ones the tests make; a change that fails them saves nothing."""
+        expected, card_id, action = self._expected(), body.get("card"), body.get("action")
+        if card_id not in expected:
+            raise Problem(f"{card_id!r} isn't a benchmark card", 404)
+        wanted = expected[card_id]
+
+        def at(key: str = "index", rules: list | None = None) -> int:
+            rules = wanted if rules is None else rules
+            index = body.get(key)
+            if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(rules):
+                raise Problem("No such rule")
+            if rules is wanted and "was" in body and wanted[index] != body["was"]:
+                raise Problem("That rule changed in expected.json since the page read it: open the card again.", 409)
+            return index
+
+        def model_rule() -> dict:
+            rule = body.get("rule")
+            if not isinstance(rule, dict) or not isinstance(rule.get("categories"), list) or "selection" not in rule or "rate" not in rule:
+                raise Problem("That isn't one of the model's rules")
+            return rule
+
+        if action == "add":
+            wanted.append(body.get("rule"))
+        elif action == "expect":
+            found = model_rule()
+            if any(bench_score.matches(want, found) for want in wanted):
+                raise Problem("An expected rule already matches it")
+            wanted.append(bench_score.from_rule(found))
+        elif action == "update":
+            index, rule = at(), body.get("rule")
+            if isinstance(rule, dict) and "or" in wanted[index] and "or" not in rule:
+                rule = {**rule, "or": wanted[index]["or"]}  # the form edits the rule; its other readings stay
+            wanted[index] = rule
+        elif action == "remove":
+            del wanted[at()]
+        elif action == "optional":
+            index = at()
+            if body.get("optional") is True:
+                wanted[index]["optional"] = True
+            else:
+                wanted[index].pop("optional", None)
+        elif action == "reading":
+            index, found = at(), model_rule()
+            if bench_score.matches(wanted[index], found):
+                raise Problem("That rule already matches it")
+            wanted[index].setdefault("or", []).append(bench_score.reading(wanted[index], found))
+        elif action == "remove-reading":
+            index = at()
+            readings = wanted[index].get("or", [])
+            del readings[at("reading", readings)]
+            if not readings:
+                del wanted[index]["or"]
+        else:
+            raise Problem("action must be add, expect, update, remove, optional, reading or remove-reading")
+        for rule in wanted:
+            problem = check_expected_rule(rule)
+            if problem:
+                raise Problem(f"Not saved: {problem}")
+        temporary = self.paths.expected.with_name(self.paths.expected.name + ".tmp")
+        temporary.write_text(bench_score.dump_expected(expected), encoding="utf-8")
+        os.replace(temporary, self.paths.expected)
+        return {"card": card_id, "expected": wanted}
+
     def delete_bench_run(self, run_id: str) -> dict:
         if run_id == SAVED_RUN:
             raise Problem("The saved results are the review's: they can't be deleted here")
@@ -1209,6 +1328,8 @@ class App:
                 return self.stop_job()
             if path == "/api/bench":
                 return self.start_bench(body)
+            if path == "/api/bench/expected":
+                return self.edit_expected(body)
             if match := re.fullmatch(r"/api/bench/([\w-]+)/delete", path):
                 return self.delete_bench_run(match.group(1))
             if match := re.fullmatch(r"/api/card/([\w.-]+)/try", path):

@@ -1096,7 +1096,7 @@ function showTab(name) {
   state.tab = name;
   document.querySelectorAll("[data-tab]").forEach((el) => { el.hidden = el.dataset.tab !== name; });
   document.querySelectorAll("[data-tab-button]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tabButton === name)));
-  $("drawer").hidden = true; state.open = null;
+  $("drawer").hidden = true; $("drawer").dataset.bench = ""; state.open = null;
   history.replaceState(null, "", name === "bench" ? "#benchmark" : location.pathname);
   if (name === "bench") loadBench().catch((e) => showResult($("benchResult"), false, e.message));
   else renderRows();
@@ -1204,7 +1204,7 @@ function expectedText(r) {
   const extra = [r.selection !== "fixed" ? r.selection : null, r.merchants && r.categories && r.categories.length ? `at ${r.merchants.join(", ")}` : null,
     r.picks ? `${r.picks} pick${r.picks === 1 ? "" : "s"}` : null, r.capAmount ? `cap $${(+r.capAmount).toLocaleString()} a ${r.capPeriod}` : null,
     r.requires ? (r.requires.length ? `requires ${r.requires.join(", ")}` : "requires nothing") : null,
-    r.or ? `or: ${r.or.map((o) => o.categories ? labels(o.categories) : JSON.stringify(o)).join("; ")}` : null].filter(Boolean);
+    r.or && r.or.length ? `${r.or.length} other reading${r.or.length === 1 ? "" : "s"}` : null].filter(Boolean);
   return `${num(r.rate)} ${what}${extra.length ? " · " + extra.join(" · ") : ""}`;
 }
 function modelRuleText(r) {
@@ -1215,36 +1215,117 @@ function modelRuleText(r) {
   return `${rateText(r)} ${what}${extra.length ? " · " + extra.join(" · ") : ""}`;
 }
 
+// The form for an expected rule: what bench/expected.json may say about it. A field left empty isn't compared.
+function expectedForm(initial, save, cancel) {
+  const r = initial || { selection: "fixed", requires: [] }, cat = state.overview.catalog;
+  const picker = categoryPicker(r.categories || r.categoriesAtLeast || []);
+  const atLeast = h("input", { type: "checkbox", checked: !!r.categoriesAtLeast });
+  const selection = h("select", {}, ["fixed", "choose", "top-spend", "rotating"].map((v) => h("option", { value: v, text: v, selected: r.selection === v })));
+  const rate = h("input", { type: "number", min: "0", step: "any", value: r.rate ?? "", style: "width: 7em" });
+  const capAmount = h("input", { type: "number", min: "0", step: "any", value: r.capAmount ?? "", style: "width: 9em", placeholder: "none" });
+  const capPeriod = h("select", {}, h("option", { value: "", text: "–" }), cat.periods.map((v) => h("option", { value: v, text: v, selected: r.capPeriod === v })));
+  const checkReqs = h("input", { type: "checkbox", checked: "requires" in r });
+  const reqs = cat.requires.map((v) => h("input", { type: "checkbox", value: v, checked: (r.requires || []).includes(v) }));
+  const merchants = h("input", { type: "text", value: (r.merchants || []).join(", "), placeholder: "not compared", style: "width: 220px" });
+  const paysWith = h("input", { type: "text", value: r.paysWith || "", placeholder: "none", style: "width: 140px" });
+  const picks = h("input", { type: "number", min: "1", step: "1", value: r.picks ?? "", placeholder: "not compared", style: "width: 8em" });
+  const optional = h("input", { type: "checkbox", checked: !!r.optional });
+  const error = h("div", {});
+  const read = () => {
+    const out = {}, cats = picker.values(), names = merchants.value.split(",").map((m) => m.trim()).filter(Boolean);
+    out[atLeast.checked ? "categoriesAtLeast" : "categories"] = cats;
+    if (names.length) out.merchants = names;
+    out.selection = selection.value;
+    out.rate = rate.value === "" ? null : +rate.value;
+    if (paysWith.value.trim()) out.paysWith = paysWith.value.trim();
+    if (picks.value !== "") out.picks = +picks.value;
+    if (capAmount.value !== "") out.capAmount = +capAmount.value;
+    if (capPeriod.value) out.capPeriod = capPeriod.value;
+    if (checkReqs.checked) out.requires = reqs.filter((b) => b.checked).map((b) => b.value);
+    if (optional.checked) out.optional = true;
+    return out;
+  };
+  return h("div", { class: "fix" },
+    h("label", {}, "Categories", picker.element),
+    h("label", { style: "display: flex; gap: 6px; align-items: center; font-weight: 400" }, atLeast, "At least these: the run's rule may list more (for choose and top-spend lists)"),
+    h("div", { class: "row" }, h("label", {}, "Selection ", selection), h("label", {}, "Rate ", rate), h("label", {}, "Cap ", capAmount), h("label", {}, "Cap period ", capPeriod), h("label", {}, "Picks ", picks)),
+    h("div", { class: "row" }, h("label", {}, "Only at merchants (comma separated) ", merchants), h("label", {}, "Paid with ", paysWith)),
+    h("div", { class: "reqs" }, h("label", {}, checkReqs, "Compare what it requires:"), cat.requires.map((v, i) => h("label", {}, reqs[i], v)),
+      h("span", { class: "small muted", text: "none ticked means it must require nothing" })),
+    h("label", { style: "display: flex; gap: 6px; align-items: center; font-weight: 400" }, optional, "Optional: right if found, not counted against recall when missed"),
+    error,
+    h("div", { class: "row" },
+      h("button", { type: "button", class: "primary", text: "Save to expected.json", onclick: async (e) => {
+        e.target.disabled = true; fill(error);
+        try { await save(read()); } catch (err) { fill(error, h("div", { class: "result bad", text: err.message })); e.target.disabled = false; }
+      } }),
+      h("button", { type: "button", text: "Cancel", onclick: cancel })));
+}
+
 async function openBenchCard(runId, cardId) {
-  const drawer = $("drawer"); drawer.hidden = false;
-  drawer.replaceChildren(h("p", { class: "muted", text: "Loading…" }));
+  const drawer = $("drawer"), scroll = drawer.dataset.bench === `${runId}/${cardId}` ? drawer.scrollTop : 0;
+  drawer.hidden = false; drawer.dataset.bench = `${runId}/${cardId}`;
+  if (!scroll) drawer.replaceChildren(h("p", { class: "muted", text: "Loading…" }));
   let d;
   try { d = await api("GET", `/api/bench/${encodeURIComponent(runId)}/${encodeURIComponent(cardId)}`); } catch (e) { drawer.replaceChildren(h("p", { text: e.message })); return; }
-  const cand = d.candidate, st = cand && cand.stats;
+  const cand = d.candidate, st = cand && cand.stats, problem = h("div", {}), formArea = h("div", {});
+  // Every change goes to bench/expected.json; then the card and the scores are read again.
+  const change = async (body) => {
+    await api("POST", "/api/bench/expected", { card: cardId, ...body });
+    await openBenchCard(runId, cardId); loadBench().catch(() => {});
+  };
+  const tryChange = async (body) => { fill(problem); try { await change(body); } catch (e) { fill(problem, h("div", { class: "result bad", text: e.message })); } };
+  const expectedRow = (e, i) => {
+    const area = h("div", {}), was = e.rule;
+    const box = h("input", { type: "checkbox", checked: !!was.optional, title: "Optional: right if found, not counted against recall when missed",
+      onchange: (ev) => tryChange({ action: "optional", index: i, was, optional: ev.target.checked }) });
+    return h("div", {},
+      h("div", { class: "verdict" },
+        e.found ? chip("found", "ok") : was.optional ? chip("optional, not found", "") : chip("missed", "bad"),
+        h("span", { style: "flex: 1", text: expectedText(was) }),
+        h("label", { style: "display: flex; gap: 4px; align-items: center; font-size: 12px" }, box, "optional"),
+        h("button", { type: "button", text: "Edit", onclick: () => fill(area, expectedForm(was, (rule) => change({ action: "update", index: i, was, rule }), () => fill(area))) }),
+        h("button", { type: "button", class: "danger", text: "Remove", onclick: () => { if (confirm(`Remove "${expectedText(was)}" from the expected rules?`)) tryChange({ action: "remove", index: i, was }); } })),
+      (was.or || []).map((o, j) => h("div", { class: "small muted", style: "display: flex; gap: 8px; align-items: center; padding: 2px 0 6px 12px" },
+        h("span", { text: `also right: ${expectedText({ ...was, ...o, or: null, optional: false })}` }),
+        h("button", { type: "button", text: "✕", title: "Remove this reading", onclick: () => tryChange({ action: "remove-reading", index: i, was, reading: j }) }))),
+      area);
+  };
+  const modelRule = (x) => {
+    const target = h("select", {}, d.expected.map((e, i) => h("option", { value: String(i), text: expectedText(e.rule), selected: !e.found })));
+    return h("div", { class: "rule " + (x.right ? "accepted" : "rejected") },
+      h("div", { class: "head" }, chip(x.right ? "right" : "matches nothing expected", x.right ? "ok" : "bad"), h("span", { class: "what", text: modelRuleText(x.rule) })),
+      h("blockquote", { text: x.rule.evidence.quote }),
+      x.rule.conditions.length ? h("ul", {}, x.rule.conditions.map((c) => h("li", { text: c }))) : null,
+      x.right ? null : h("div", { class: "actions" },
+        h("button", { type: "button", text: "Expect this", title: "Adds this rule to the expected rules, as it is", onclick: () => tryChange({ action: "expect", rule: x.rule }) }),
+        d.expected.length ? [h("span", { class: "small muted", text: "or count it as another reading of" }), target,
+          h("button", { type: "button", text: "Also right", title: "Adds this rule's reading to that expected rule's \"or\"",
+            onclick: () => { const i = +target.value; tryChange({ action: "reading", index: i, was: d.expected[i].rule, rule: x.rule }); } })] : null));
+  };
   fill(drawer,
     h("div", { class: "row", style: "justify-content: space-between; align-items: start" },
       h("div", {}, h("strong", { style: "font-size: 17px", text: d.card.name }),
         h("div", { class: "small muted", text: `${d.card.issuer} · ${runName(d.run)}${cand && cand.model ? " · " + cand.model : ""}${cand && cand.promptVersion ? " · prompt " + cand.promptVersion : ""}` })),
-      h("button", { type: "button", text: "Close", onclick: () => { drawer.hidden = true; } })),
+      h("button", { type: "button", text: "Close", onclick: () => { drawer.hidden = true; drawer.dataset.bench = ""; } })),
     cand ? h("div", { class: "row small", style: "margin-top: 8px" }, chip(cand.status, extractKind[cand.status] ?? ""),
       st ? h("span", { class: "muted", text: `${st.calls} calls · ${minutes(st.seconds)} · ${st.promptTokens.toLocaleString()} prompt tokens · ${st.replyTokens.toLocaleString()} reply tokens${cand.followUps ? ` · ${cand.followUps} follow-ups` : ""}` }) : null)
       : h("p", { class: "muted", text: "This run has no result for this card." }),
     cand && cand.errors && cand.errors.length ? h("pre", { text: cand.errors.join("\n") }) : null,
+    problem,
     h("h3", { text: "Expected" }),
-    d.expected.map((e) => h("div", { class: "verdict" },
-      e.found ? chip("found", "ok") : e.rule.optional ? chip("optional, not found", "") : chip("missed", "bad"),
-      h("span", { text: expectedText(e.rule) }), e.rule.optional && e.found ? chip("optional", "") : null)),
-    h("p", { class: "small muted", text: "From bench/expected.json. Edit it there; this view reads it fresh each time." }),
-    h("h3", { text: "The model's rules" }),
-    d.rules.length ? d.rules.map((x) => h("div", { class: "rule " + (x.right ? "accepted" : "rejected") },
-      h("div", { class: "head" }, chip(x.right ? "right" : "matches nothing expected", x.right ? "ok" : "bad"), h("span", { class: "what", text: modelRuleText(x.rule) })),
-      h("blockquote", { text: x.rule.evidence.quote }),
-      x.rule.conditions.length ? h("ul", {}, x.rule.conditions.map((c) => h("li", { text: c }))) : null))
-      : h("p", { class: "muted", text: "None." }),
+    d.expected.length ? d.expected.map(expectedRow) : h("p", { class: "muted", text: "None: any rule the run finds for this card is wrong." }),
+    h("div", { class: "row", style: "margin-top: 8px" },
+      h("button", { type: "button", text: "Add an expected rule…", onclick: () => fill(formArea, expectedForm(null, (rule) => change({ action: "add", rule }), () => fill(formArea))) })),
+    formArea,
+    h("p", { class: "small muted", text: "Changes are saved to bench/expected.json, which is committed: the diff shows each rule changed. The scores are worked out again at once, for every run." }),
+    h("h3", { text: "The run's rules" }),
+    d.rules.length ? d.rules.map(modelRule) : h("p", { class: "muted", text: "None." }),
     cand && cand.warnings && cand.warnings.length ? [h("h3", { text: "Warnings" }), h("ul", {}, cand.warnings.map((w) => h("li", { text: w })))] : null,
     d.rejected && d.rejected.length ? h("details", { style: "margin-top: 14px" }, h("summary", { text: `${d.rejected.length} proposal${d.rejected.length === 1 ? "" : "s"} the checks rejected` }),
       d.rejected.map((x) => h("div", { class: "verdict small" }, h("span", { style: "color: var(--bad)", text: x.reason }),
         h("span", { class: "muted", text: x.rule && x.rule.rate !== undefined ? `${x.rule.rate} on ${(x.rule.categories || []).join(", ") || "–"}` : x.cardCondition || "" })))) : null);
+  if (scroll) drawer.scrollTop = scroll;
 }
 
 function benchBody(ids) {
