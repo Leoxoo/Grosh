@@ -308,7 +308,7 @@
         <tbody id="benchRuns"></tbody>
       </table>
     </div>
-    <p class="small muted">Recall: the expected rules the run found, of those required. Precision: the run's rules that match an expected rule, of all it accepted. Hand-entered cards and rules read from a quarterly calendar aren't scored, as no model wrote them.</p>
+    <p class="small muted">Recall: the expected rules the run found, of those required. Precision: the run's rules that match an expected rule, of all it accepted. Rules read from a quarterly calendar aren't scored, as no model wrote them.</p>
   </section>
 
   <section class="panel" data-tab="bench" hidden aria-labelledby="bycard-h">
@@ -362,7 +362,7 @@ async function api(method, path, body) {
 }
 
 const fetchKind = { "not-saved": "warn", ok: "ok", new: "ok", unchanged: "ok", changed: "ok", never: "", "needs-browser": "warn", refused: "warn", robots: "warn", gone: "bad", failed: "bad" };
-const extractKind = { ok: "ok", manual: "info", "no-rules": "", "wrong-page": "warn", failed: "bad" };
+const extractKind = { ok: "ok", "no-rules": "", "wrong-page": "warn", failed: "bad" };
 const NEEDS = { "choice-categories": "picks a category", "account-opened": "date opened", "preferred-rewards-tier": "Preferred Rewards tier" };
 
 // ---------- profiles ----------
@@ -515,7 +515,7 @@ function renderRows() {
                      onkeydown: (e) => { if (e.key === "Enter") openCard(c.id); } },
       h("td", { class: "check" }, box),
       h("td", {}, h("div", { class: "stack" }, h("span", {}, swatch(c.color.shown), " ", h("strong", { text: c.name }), c.color.waiting ? [" ", chip("color to review", "info")] : null),
-        h("span", { class: "small muted" }, c.issuer + " · " + c.kind, c.handEntered ? " · " : "", c.handEntered ? chip("hand-entered", "info") : null),
+        h("span", { class: "small muted" }, c.issuer + " · " + c.kind),
         c.needsInfo ? h("span", { title: c.needsInfo }, chip("needs info: a decision from you", "warn")) : null)),
       h("td", {}, h("div", { class: "stack" },
         chip(f.status, fetchKind[f.status] ?? "warn"),
@@ -996,12 +996,9 @@ async function openCard(id, quiet) {
     pageAddress(id, c),
     h("div", { class: "row" },
       h("button", { type: "button", disabled: busy, text: "Fetch this page", onclick: () => jobFor("fetch", id) }),
-      d.manual
-        ? h("button", { type: "button", disabled: busy, text: "Re-check hand-entered rules", title: "Checks the rules in manual-rules.json against the saved page. The model isn't asked.", onclick: () => jobFor("extract", id, true) })
-        : h("button", { type: "button", disabled: busy || !d.page, text: "Extract rules again", title: "Asks the model about this page again, even if nothing changed", onclick: () => jobFor("extract", id, true) }),
+      h("button", { type: "button", disabled: busy || !d.page, text: "Extract rules again", title: "Asks the model about this page again, even if nothing changed", onclick: () => jobFor("extract", id, true) }),
       tryBtn),
     h("div", { id: "cardJob" }),
-    d.manual ? h("p", { class: "small muted", text: "This card's rules are typed in by hand (manual-rules.json), so extracting never asks the model: it only re-checks them against the page. Fix a rule below, or take the card out of manual-rules.json to have the model read the page." }) : null,
     tryOut,
     cand && cand.note ? h("div", { class: "result", style: "background: var(--warn-bg); color: var(--warn)", text: cand.note }) : null,
     h("h3", { text: "In the app" }),
@@ -1140,7 +1137,7 @@ const when = (run) => run.startedAt ? new Date(run.startedAt).toLocaleString(und
 function renderBench() {
   const data = state.bench; if (!data) return;
   const busy = state.job && state.job.state === "running";
-  const scored = data.cards.filter((c) => c.hasPage && !c.handEntered);
+  const scored = data.cards.filter((c) => c.hasPage);
   $("benchAll").textContent = `Run every card (${scored.length})`;
   $("benchAll").disabled = busy || !scored.length;
   $("benchTicked").disabled = busy || !state.benchTicked.size;
@@ -1152,7 +1149,7 @@ function renderBench() {
     const t = run.score.totals;
     return h("tr", {},
       h("td", {}, h("div", { class: "stack" }, h("strong", { text: runName(run) }),
-        h("span", { class: "small muted", text: [when(run), `${t.cards} of ${data.cards.filter((c) => !c.handEntered).length} cards`, run.id === "saved" ? run.note : null].filter(Boolean).join(" · ") }),
+        h("span", { class: "small muted", text: [when(run), `${t.cards} of ${data.cards.length} cards`, run.id === "saved" ? run.note : null].filter(Boolean).join(" · ") }),
         run.id === "saved" ? null : chip(run.state, RUN_STATE[run.state] || ""),
         run.skipped && run.skipped.length ? h("span", { class: "small muted", text: `skipped (no saved page): ${run.skipped.join(", ")}` }) : null,
         run.error ? h("span", { class: "small", style: "color: var(--bad)", text: run.error }) : null)),
@@ -1173,13 +1170,13 @@ function renderBench() {
   fill($("benchHead"), h("tr", {}, h("th", { class: "check" }), h("th", { text: "Card" }), h("th", { text: "Expected" }),
     columns.map((run) => h("th", { title: settingsText(run) }, h("div", { class: "stack" }, h("span", { text: runName(run) }), h("span", { class: "small muted", text: run.id === "saved" ? "" : when(run) }))))));
   fill($("benchRows"), data.cards.map((c) => {
-    const box = h("input", { type: "checkbox", "aria-label": "Tick " + c.name, disabled: !c.hasPage || c.handEntered,
+    const box = h("input", { type: "checkbox", "aria-label": "Tick " + c.name, disabled: !c.hasPage,
       onchange: (e) => { e.target.checked ? state.benchTicked.add(c.id) : state.benchTicked.delete(c.id); renderBench(); } });
     box.checked = state.benchTicked.has(c.id);
     return h("tr", {},
       h("td", { class: "check" }, box),
       h("td", {}, h("div", { class: "stack" }, h("strong", { text: c.name }), h("span", { class: "small muted", text: c.issuer }),
-        c.handEntered ? chip("hand-entered: not scored", "info") : !c.hasPage ? chip("no saved page", "warn") : null)),
+        !c.hasPage ? chip("no saved page", "warn") : null)),
       h("td", { class: "small", text: `${c.expected}${c.optional ? ` + ${c.optional} optional` : ""}` }),
       columns.map((run) => benchCell(run, c)));
   }));
@@ -1187,7 +1184,7 @@ function renderBench() {
 
 function benchCell(run, c) {
   const r = run.score.cards[c.id];
-  if (!r || typeof r === "string") return h("td", { class: "small muted", text: r === "hand-entered: not scored" ? "–" : "no result" });
+  if (!r || typeof r === "string") return h("td", { class: "small muted", text: "no result" });
   const [found, wanted] = r.recall.split("/").map(Number);
   return h("td", { class: "cell", tabindex: "0", title: [r.missed.length ? "Missed: " + r.missed.join("; ") : null, r.wrong.length ? "Wrong: " + r.wrong.join("; ") : null].filter(Boolean).join("\n") || "Everything expected, nothing else",
                    onclick: () => openBenchCard(run.id, c.id), onkeydown: (e) => { if (e.key === "Enter") openBenchCard(run.id, c.id); } },
@@ -1345,7 +1342,7 @@ async function runBench(ids) {
 }
 $("benchAll").onclick = () => runBench([]);
 $("benchTicked").onclick = () => runBench([...state.benchTicked]);
-$("benchTickAll").onclick = () => { state.bench.cards.filter((c) => c.hasPage && !c.handEntered).forEach((c) => state.benchTicked.add(c.id)); renderBench(); };
+$("benchTickAll").onclick = () => { state.bench.cards.filter((c) => c.hasPage).forEach((c) => state.benchTicked.add(c.id)); renderBench(); };
 $("benchUntick").onclick = () => { state.benchTicked.clear(); renderBench(); };
 
 // ---------- start ----------

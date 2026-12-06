@@ -11,7 +11,7 @@ import urllib.error
 
 import extract
 import fetch
-from extract import extract_card, manual_candidate, normalize, validate_rule
+from extract import extract_card, normalize, validate_rule
 
 CARD = {"id": "bank-savor", "name": "Savor Rewards", "issuer": "Bank", "rewardKind": "cashback", "sourceUrl": "https://x.test/savor"}
 CHOICE = "Earn 3% cash back in the category of your choice: gas, online shopping, dining, travel, drug stores or home improvement."
@@ -862,11 +862,6 @@ class FirstMonthsAndNeedsTests(unittest.TestCase):
         by_rate = {r["rate"]: r for r in result["rules"]}
         self.assertEqual((by_rate[6]["firstMonths"], by_rate[6]["needs"]), (12, ["choice-categories", "account-opened"]))
 
-    def test_hand_entered_rules_get_needs_too_even_without_the_field(self):
-        legacy = {k: v for k, v in choice_rule().items() if k != "firstMonths"}
-        result = manual_candidate(CARD, {"rules": [legacy]}, PAGE, "h")
-        self.assertEqual((result["needs"], result["rules"][0]["firstMonths"]), (["choice-categories"], None))
-
 
 class PageTextTests(unittest.TestCase):
     def test_numbers_in(self):
@@ -1366,7 +1361,7 @@ class StatsTests(unittest.TestCase):
             (cache / CARD["id"]).mkdir()
             (cache / CARD["id"] / "latest.txt").write_text("Savor Rewards\nAPR 3% on purchases.")
             events = []
-            extract.process_cards([CARD], state={CARD["id"]: {"hash": "h"}}, manual={}, client=server, chunk_chars=12000, force=True,
+            extract.process_cards([CARD], state={CARD["id"]: {"hash": "h"}}, client=server, chunk_chars=12000, force=True,
                                   cache=cache, candidates=cache / "c", emit=events.append)
             saved = json.loads((cache / "c" / f"{CARD['id']}.json").read_text())
         self.assertEqual((saved["stats"]["calls"], saved["stats"]["promptTokens"], saved["stats"]["cachedTokens"]), (1, 90, 80))
@@ -1379,7 +1374,7 @@ class StatsTests(unittest.TestCase):
             return io.BytesIO(json.dumps({"choices": [{"message": {"content": json.dumps({"cardConditions": [], "rules": [
                 rule(categories=[], selection="rotating", rate=5, quote=self.ROTATING)]})}}], "usage": {}}).encode())
         events = []
-        extract.process_cards([self.CALENDAR_CARD], state=state, manual={}, client=extract.ChatServer("http://x", "m", urlopen=urlopen),
+        extract.process_cards([self.CALENDAR_CARD], state=state, client=extract.ChatServer("http://x", "m", urlopen=urlopen),
                               chunk_chars=12000, force=False, cache=cache, candidates=cache / "c", emit=events.append, follow_up=False)
         return events
 
@@ -1498,46 +1493,6 @@ class PaidWithAndMerchantsTests(unittest.TestCase):
         warnings = extract.card_warnings(rules)
         self.assertTrue(any("PayPal earns 1.5 and 3" in w for w in warnings), warnings)
         self.assertTrue(any("no rate for all other purchases" in w for w in warnings), warnings)
-
-
-class ManualRulesTests(unittest.TestCase):
-    APPLE_RULE = rule(categories=[], rate=2, paysWith="Apple Pay", quote=APPLE)
-
-    def candidate(self, entry, text=PAGE):
-        return manual_candidate(CARD, entry, text, "hash1")
-
-    def test_a_rule_whose_quote_is_on_the_page_is_page_verified(self):
-        result = self.candidate({"rules": [self.APPLE_RULE]})
-        self.assertEqual((result["status"], result["model"], [r["verified"] for r in result["rules"]]), ("manual", "manual", ["page"]))
-
-    def test_a_rule_the_page_cannot_confirm_is_kept_as_manual(self):
-        for text in (None, "A page that says nothing about this card."):
-            result = self.candidate({"rules": [self.APPLE_RULE]}, text)
-            self.assertEqual([r["verified"] for r in result["rules"]], ["manual"], text)
-
-    def test_a_choice_rule_is_page_verified_when_the_page_lists_the_choices_and_manual_when_it_cannot(self):
-        entry = {"rules": [choice_rule()]}
-        self.assertEqual([r["verified"] for r in self.candidate(entry)["rules"]], ["page"])
-        self.assertEqual([r["verified"] for r in self.candidate(entry, None)["rules"]], ["manual"])
-        bare = "Earn 3% cash back in the category of your choice."
-        self.assertEqual([r["verified"] for r in self.candidate({"rules": [choice_rule(quote=bare)]}, bare)["rules"]], ["manual"])
-
-    def test_a_rule_that_breaks_the_shape_rules_is_rejected_even_by_hand(self):
-        bad = rule(rate=4, quote=APPLE)
-        result = self.candidate({"rules": [bad]})
-        self.assertEqual((result["rules"], result["status"]), ([], "no-rules"))
-        self.assertIn("not in the quote", result["rejected"][0]["reason"])
-
-    def test_every_hand_entered_rule_passes_the_checks_that_need_no_page(self):
-        manual = json.loads(extract.MANUAL_RULES.read_text(encoding="utf-8"))
-        for card_id, entry in manual.items():
-            for proposal in entry.get("rules", []):
-                self.assertIsNone(validate_rule(proposal), f"{card_id}: {proposal['quote'][:80]}")
-
-    def test_card_conditions_say_whether_the_page_has_them(self):
-        self.assertTrue(self.candidate({"rules": [self.APPLE_RULE], "cardConditions": [WALLETS]})["cardConditionsOnPage"])
-        self.assertFalse(self.candidate({"rules": [self.APPLE_RULE], "cardConditions": ["Typed in."]})["cardConditionsOnPage"])
-        self.assertFalse(self.candidate({"rules": [self.APPLE_RULE], "cardConditions": [WALLETS]}, None)["cardConditionsOnPage"])
 
 
 class LMStudioTests(unittest.TestCase):

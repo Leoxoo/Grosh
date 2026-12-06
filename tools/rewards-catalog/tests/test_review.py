@@ -270,14 +270,14 @@ class CardReviewTests(ReviewCase):
         one, two = (review.card_review(candidate(self.dining, card_id=i), {}) for i in ("a", "b"))
         self.assertEqual(review.summarize([one, two]), {"cards": 2, "waiting": 2, "accept": 0, "reject": 0})
 
-    def test_hand_entered_rules_wait_for_review_too_and_say_when_the_page_did_not_confirm_them(self):
-        card = {"id": "bank-savor", "name": "Savor", "sourceUrl": URL}
-        entry = {"rules": [PROPOSAL, dict(PROPOSAL, categories=["everything-else"], rate=1, quote="1% on all other purchases.")]}
-        cand = extract.manual_candidate(card, entry, "Savor\nEarn unlimited 3% cash back on dining.\n", "hash-1")
+    def test_a_rule_no_page_confirmed_says_so_and_waits_for_review(self):
+        unconfirmed = extract.candidate_rule(dict(PROPOSAL, categories=["everything-else"], rate=1, quote="1% on all other purchases."),
+                                             URL, None, "manual")
+        cand = candidate(self.dining, unconfirmed)
         view = review.card_review(cand, {})
         self.assertEqual([(r["decision"], r["warnings"]) for r in view["rules"]],
-                         [(None, []), (None, ["hand-entered, and the saved page doesn't confirm the quote: check it on the page"])])
-        self.assertEqual(self.accepted(cand), [])  # hand-entered isn't the same as accepted
+                         [(None, []), (None, ["added by hand, and no saved page confirms the quote: check it on the page"])])
+        self.assertEqual(self.accepted(cand), [])
 
 
 

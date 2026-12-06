@@ -214,7 +214,7 @@ def add_rule(card: dict, candidate: dict | None, fields: dict, page_text: str | 
 def edit(candidate: dict, key: str, changes: dict, page_text: str | None, path: Path = DECISIONS, today: str = "",
          vouch: bool = False) -> dict:
     """Fix what one of the candidate's rules says (EDITABLE fields only) and accept the fixed rule. It is checked
-    like any proposal, against `page_text` when there is one; a hand-entered rule whose quote the page doesn't
+    like any proposal, against `page_text` when there is one; a rule added by hand whose quote the page doesn't
     confirm is checked without it, as it was entered. A fixed rule given several categories is one rule per category
     with the same quote, as the extraction does it: the first replaces this rule and the others are added beside it
     (add_rule's "added"), each checked on its own. If the checks don't back a rule, NeedsVouching says why and nothing
@@ -293,7 +293,7 @@ def rule_warnings(rule: dict) -> list[str]:
     """What a reviewer should check about this one rule, beyond reading its quote."""
     warnings = []
     if rule.get("verified") == "manual":
-        warnings.append("hand-entered, and the saved page doesn't confirm the quote: check it on the page")
+        warnings.append("added by hand, and no saved page confirms the quote: check it on the page")
     if rule.get("verified") == "override":
         warnings.append("the checks didn't back this rule and you used it anyway: check it against the page")
     if rule.get("verified") == "calendar":

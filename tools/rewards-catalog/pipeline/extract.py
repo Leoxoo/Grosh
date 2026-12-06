@@ -24,11 +24,9 @@ that describes several cards, a rule whose quote names another card, sits only u
 another card's heading, or states its rate in the unit the page doesn't use for this card's
 rates, is rejected too (CardPage).
 
-Rules for cards whose pages hide them (or that need a person's judgment) are entered by
-hand in manual-rules.json, in the same shape, and go through the same checks. A hand-entered
-rule whose quote is on the cached page is marked verified "page"; otherwise "manual".
+Every card's rules are read by the model from its page: none are typed in by hand.
 
-Re-running skips a model-read card whose page, model and prompt are unchanged.
+Re-running skips a card whose page, model and prompt are unchanged.
 
 Afterwards it reads the colors of the cards it chose that have no accepted color (colors.py), as the review page's
 Extract does.
@@ -56,7 +54,6 @@ import quarters  # noqa: E402
 
 CANDIDATES = fetch.CACHE / "candidates"
 SAVED_SETTINGS = fetch.CACHE / "ui-settings.json"
-MANUAL_RULES = fetch.INPUTS / "manual-rules.json"
 PROMPT_VERSION = "11"
 DEFAULT_URL = "http://localhost:1234/v1"
 DEFAULT_MODEL = "k2-horizon-7b-uno-uncensored"
@@ -568,7 +565,7 @@ def validate_rule(rule, page_norm: str | None = None, rows: dict[str, str] | Non
     """Why a proposed rule can't be kept, or None if every check holds. Nothing here trusts the model.
 
     With `page_norm` (the normalized page text) the quote and conditions must be on that page. Without
-    it, only the checks that don't need the page run: used for hand-entered rules. `rows` (tier_rows of the
+    it, only the checks that don't need the page run: used for a rule a person adds at review with no saved page. `rows` (tier_rows of the
     page) tells a rate in a tier table's boost row from the base rate. `vouched` is a person saying the rule is right
     although the checks don't back it: only the rule's shape is checked (it can be stored and published), not whether
     the quote says what the rule says."""
@@ -1125,7 +1122,7 @@ def needs_of(rule: dict) -> list[str]:
 
 def candidate_rule(proposal: dict, url: str, page_hash: str | None, verified: str) -> dict:
     """A rule as the candidate stores it. `verified` is "page" when its quote was found on the page and
-    "manual" when a person entered it and the page could not confirm the quote."""
+    "manual" when a person added it at review and no saved page could confirm the quote."""
     return {
         "categories": list(proposal["categories"]),
         "selection": proposal["selection"],
@@ -1734,35 +1731,6 @@ def recheck_rejected(card: dict, candidate: dict, text: str) -> int:
     return gained
 
 
-def manual_candidate(card: dict, entry: dict, text: str | None, page_hash: str | None) -> dict:
-    """The candidate for a card whose rules a person entered (manual-rules.json), checked the same way
-    but without needing the page. A rule is "page" verified when its quote is on the cached page, else
-    "manual". Rules that break the shape rules (bad category, rate not in the quote...) are rejected."""
-    candidate = _empty_candidate(card, "manual", None, page_hash, "manual")
-    page_norm, rows = (normalize(text), tier_rows(text)) if text else (None, None)
-    for proposal in entry.get("rules", []):
-        grounded = page_norm is not None and validate_rule(proposal, page_norm, rows) is None
-        problem = None if grounded else validate_rule(proposal, None)
-        if problem:
-            candidate["rejected"].append({"rule": proposal, "reason": problem})
-            continue
-        candidate["rules"].append(candidate_rule(proposal, card["sourceUrl"], page_hash, "page" if grounded else "manual"))
-    for condition in entry.get("cardConditions", []):
-        problem = check_condition(condition, None)
-        if problem:
-            candidate["rejected"].append({"cardCondition": condition, "reason": problem})
-        else:
-            candidate["cardConditions"].append(condition.strip())
-    candidate["cardConditionsOnPage"] = page_norm is not None and all(
-        normalize(c) in page_norm for c in candidate["cardConditions"]
-    )
-    candidate["needs"] = _needs(candidate["rules"])
-    candidate["warnings"] = card_warnings(candidate["rules"])
-    if not candidate["rules"]:
-        candidate["status"] = "no-rules"
-    return candidate
-
-
 def redirected_candidate(card: dict, entry: dict, page_hash: str | None, model: str) -> dict | None:
     """The candidate for a card whose page sent the reader up to a listing (fetch.redirected_up), or None. It is
     "wrong-page" with a note saying where it ended up, and the model isn't asked: the page's rates are other cards'."""
@@ -1815,14 +1783,6 @@ def check_server(client: ChatServer) -> list[str]:
     return available
 
 
-def load_manual(cards: list[dict], path: Path = MANUAL_RULES) -> dict:
-    manual = fetch.read_json(path, {})
-    unknown = sorted(set(manual) - {card["id"] for card in cards})
-    if unknown:
-        raise ValueError(f"manual-rules.json names cards that aren't in the seed: {unknown}")
-    return manual
-
-
 def has_page(card: dict, state: dict, cache: Path) -> bool:
     entry = state.get(card["id"], {})
     return bool(entry.get("hash")) and fetch.text_saved(card["id"], entry, cache)
@@ -1844,14 +1804,14 @@ def summarize_calls(calls: list[dict]) -> dict:
 
 
 def process_cards(
-    chosen: list[dict], *, state: dict, manual: dict, client: ChatServer, chunk_chars: int, force: bool,
+    chosen: list[dict], *, state: dict, client: ChatServer, chunk_chars: int, force: bool,
     cache: Path, candidates: Path, emit, ensure_server=None, progress=None, should_stop=None, follow_up: bool = True,
 ) -> dict[str, int]:
     """Extract rules for the chosen cards one at a time, saving each candidate as it finishes.
 
     `emit(event)` hears about every card: {"event": "card-start", ...} then {"event": "card", "status": ...}.
-    `ensure_server()` runs once, just before the first card that needs the model (hand-entered cards
-    don't). `progress(card_id, done, total)` hears about each chunk sent. `should_stop()` is asked
+    `ensure_server()` runs once, just before the first card that needs the model (a card redirected to another
+    card's page, or one already up to date, doesn't). `progress(card_id, done, total)` hears about each chunk sent. `should_stop()` is asked
     between cards, and `progress` may raise Stopped to end a card early."""
     counts: dict[str, int] = {}
     server_checked = False
@@ -1863,41 +1823,37 @@ def process_cards(
         text = (cache / card["id"] / "latest.txt").read_text(encoding="utf-8") if has_page(card, state, cache) else None
         calendar = fetch.saved_calendar(card, cache)
         path = candidates / f"{card['id']}.json"
-        if card["id"] in manual:
-            emit({"event": "card-start", **base, "kind": "hand-entered"})
-            candidate = manual_candidate(card, manual[card["id"]], text, page_hash)
-        else:
-            redirected = redirected_candidate(card, state.get(card["id"], {}), page_hash, client.model)
-            if redirected:
-                emit({"event": "card-start", **base, "kind": "redirected"})
-                fetch.write_json(path, redirected)
-                counts["wrong-page"] = counts.get("wrong-page", 0) + 1
-                emit({"event": "card", **base, "status": "wrong-page", "rules": 0, "rejected": 0, "errors": [], "warnings": [redirected["note"]]})
-                continue
-            if not force and up_to_date(path, page_hash, client.model):
-                counts["up-to-date"] = counts.get("up-to-date", 0) + 1
-                emit({"event": "card", **base, "status": "up-to-date", "rules": None, "rejected": None, "errors": []})
-                continue
-            if not server_checked:
-                if ensure_server:
-                    ensure_server()
-                server_checked = True
-            emit({"event": "card-start", **base, "kind": "model"})
-            calls: list[dict] = []
+        redirected = redirected_candidate(card, state.get(card["id"], {}), page_hash, client.model)
+        if redirected:
+            emit({"event": "card-start", **base, "kind": "redirected"})
+            fetch.write_json(path, redirected)
+            counts["wrong-page"] = counts.get("wrong-page", 0) + 1
+            emit({"event": "card", **base, "status": "wrong-page", "rules": 0, "rejected": 0, "errors": [], "warnings": [redirected["note"]]})
+            continue
+        if not force and up_to_date(path, page_hash, client.model):
+            counts["up-to-date"] = counts.get("up-to-date", 0) + 1
+            emit({"event": "card", **base, "status": "up-to-date", "rules": None, "rejected": None, "errors": []})
+            continue
+        if not server_checked:
+            if ensure_server:
+                ensure_server()
+            server_checked = True
+        emit({"event": "card-start", **base, "kind": "model"})
+        calls: list[dict] = []
 
-            def timed(messages: list[dict]) -> str:
-                started = time.monotonic()
-                try:
-                    return client.complete(messages)
-                finally:
-                    calls.append({"seconds": time.monotonic() - started, **client.last_meta})
+        def timed(messages: list[dict]) -> str:
+            started = time.monotonic()
+            try:
+                return client.complete(messages)
+            finally:
+                calls.append({"seconds": time.monotonic() - started, **client.last_meta})
 
-            candidate = extract_card(
-                card, text, page_hash, timed, client.model, chunk_chars,
-                progress=(lambda done, total, _id=card["id"]: progress(_id, done, total)) if progress else None,
-                follow_up=follow_up, calendar=calendar,
-            )
-            candidate["stats"] = summarize_calls(calls)
+        candidate = extract_card(
+            card, text, page_hash, timed, client.model, chunk_chars,
+            progress=(lambda done, total, _id=card["id"]: progress(_id, done, total)) if progress else None,
+            follow_up=follow_up, calendar=calendar,
+        )
+        candidate["stats"] = summarize_calls(calls)
         if rotates(fetch.read_json(path, None)):
             candidate["rotated"] = True
         fetch.write_json(path, candidate)
@@ -1936,14 +1892,7 @@ def main() -> int:
 
     cards = fetch.read_json(fetch.SEED, {"cards": []})["cards"]
     state = fetch.read_json(fetch.STATE, {})
-    try:
-        manual = load_manual(cards)
-    except ValueError as problem:
-        sys.exit(str(problem))
-    chosen = [
-        c for c in fetch.select(cards, args.only, args.issuer, None)
-        if has_page(c, state, fetch.CACHE) or c["id"] in manual
-    ]
+    chosen = [c for c in fetch.select(cards, args.only, args.issuer, None) if has_page(c, state, fetch.CACHE)]
     chosen = chosen[: args.limit] if args.limit else chosen
     if not chosen:
         sys.exit("No fetched pages match. Run fetch.py first.")
@@ -1971,7 +1920,7 @@ def main() -> int:
             print(f"        {message}", flush=True)
 
     counts = process_cards(
-        chosen, state=state, manual=manual, client=client, chunk_chars=args.chunk_chars, force=args.force,
+        chosen, state=state, client=client, chunk_chars=args.chunk_chars, force=args.force,
         cache=fetch.CACHE, candidates=CANDIDATES, emit=show, ensure_server=ensure_server,
     )
     print("\n" + ", ".join(f"{count} {status}" for status, count in sorted(counts.items())))

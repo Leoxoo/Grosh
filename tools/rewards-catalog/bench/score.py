@@ -9,8 +9,9 @@ names all agree (PIPELINE.md, "The accuracy benchmark", lists them). Recall is e
 rules, leaving out the optional ones. Precision is accepted rules that match something expected, optional
 ones included / accepted rules.
 
-Only the model's reading is scored: a card whose rules are hand-entered (status "manual") is listed but not
-counted, and a quarter rule read from a calendar (verified "calendar") is left out, since code wrote it.
+Only the model's reading is scored: a candidate left from when some cards' rules were typed in by hand (status
+"manual") is listed as needing extraction, not counted, and a quarter rule read from a calendar (verified
+"calendar") is left out, since code wrote it.
 """
 
 from __future__ import annotations
@@ -120,7 +121,7 @@ def score(folder: Path, expected: dict | None = None) -> dict:
             continue
         candidate = json.loads(path.read_text(encoding="utf-8"))
         if candidate.get("status") == "manual":
-            per_card[card_id] = "hand-entered: not scored"
+            per_card[card_id] = "typed in by hand: extract it again"
             continue
         found = compare(wanted, candidate)
         required = [entry for entry in found["expected"] if not entry["rule"].get("optional")]

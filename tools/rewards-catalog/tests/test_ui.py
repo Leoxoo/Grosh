@@ -56,7 +56,7 @@ class AppCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        self.paths = ui.Paths(seed=root / "seed.json", state=root / "state.json", cache=root / "cache", manual=root / "manual.json",
+        self.paths = ui.Paths(seed=root / "seed.json", state=root / "state.json", cache=root / "cache",
                               decisions=root / "review-decisions.json", options=root / "card-options.json",
                               catalog=root / "rewards-catalog.json", url_overrides=root / "url-overrides.json",
                               extra_categories=root / "extra-categories.json", bank_colors=root / "bank-colors.json",
@@ -251,13 +251,12 @@ class OverviewTests(AppCase):
         row = next(r for r in self.app.overview()["cards"] if r["id"] == "bank-a")
         self.assertFalse(row["pending"])  # the job picked it up too
 
-    def test_hand_entered_cards_are_never_pending_and_the_summary_counts(self):
+    def test_a_card_with_a_page_and_no_candidate_is_pending_and_the_summary_counts(self):
         self.give_page("bank-a")
-        self.paths.manual.write_text(json.dumps({"bank-a": {"rules": []}}))
         overview = self.app.overview()
         row = next(r for r in overview["cards"] if r["id"] == "bank-a")
-        self.assertEqual((row["handEntered"], row["pending"]), (True, False))
-        self.assertEqual((overview["summary"]["cards"], overview["summary"]["fetched"], overview["summary"]["pending"]), (3, 1, 0))
+        self.assertTrue(row["pending"])
+        self.assertEqual((overview["summary"]["cards"], overview["summary"]["fetched"], overview["summary"]["pending"]), (3, 1, 1))
 
 
     def test_a_card_waiting_on_a_decision_says_what_is_needed(self):
@@ -416,15 +415,6 @@ class JobTests(AppCase):
         done = self.wait()
         self.assertEqual((done["state"], done["counts"]), ("done", {"failed": 1}))
         self.assertTrue(any(line["level"] == "error" and "not json" in line["text"] for line in done["log"]))
-
-    def test_hand_entered_cards_need_no_model(self):
-        self.give_page("bank-a")
-        rule = dict(RULE, quote="Earn unlimited 3% cash back on dining")
-        self.paths.manual.write_text(json.dumps({"bank-a": {"rules": [rule]}}))
-        self.app.save_settings({"model": "not-loaded"})  # LM Studio wouldn't have it, and it isn't needed
-        self.app.start_job({"kind": "extract", "which": "ids", "ids": ["bank-a"]})
-        done = self.wait()
-        self.assertEqual((done["state"], done["counts"]), ("done", {"manual": 1}))
 
     def test_fetch_runs_and_saves_state_after_each_page(self):
         body = "<html><body>" + "".join(f"<p>Earn {n}% back on category {n} every month.</p>" for n in range(1, 30)) + "</body></html>"
@@ -982,7 +972,7 @@ class ReviewTests(AppCase):
 
     def test_the_saved_rejections_can_be_checked_again_without_the_model(self):
         self.give_page("bank-a")
-        candidate = extract.manual_candidate(self.cards[0], {"rules": []}, None, None)
+        candidate = extract._empty_candidate(self.cards[0], "m", None, None, "no-rules")
         candidate["rejected"] = [{"rule": {**RULE, "quote": "Earn unlimited 3% cash back on dining services."}, "reason": "old"}]  # not on the page
         fetch.write_json(self.paths.candidates / "bank-a.json", candidate)
         self.assertEqual(self.app.recheck_card("bank-a"), {"gained": 0, "rejected": 1})

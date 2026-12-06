@@ -133,7 +133,6 @@ class Paths:
     seed: Path = fetch.SEED
     state: Path = fetch.STATE
     cache: Path = fetch.CACHE
-    manual: Path = extract.MANUAL_RULES
     decisions: Path = review.DECISIONS  # committed: a person's accept or reject on each rule, and on each card's color
     options: Path = review.OPTIONS  # committed: what a person turned on for a whole card (bonuses add up)
     url_overrides: Path = fetch.INPUTS / "url-overrides.json"  # committed: {card id: the page to read for it}, applied by build_seed.py
@@ -448,7 +447,6 @@ class App:
 
     def overview(self) -> dict:
         cards, state, settings = self.cards(), fetch.read_json(self.paths.state, {}), self.settings()
-        manual = fetch.read_json(self.paths.manual, {})
         decisions = review.load_decisions(self.paths.decisions)
         color_decisions, bank_colors = colors.load_decisions(self.paths.decisions), self._bank_colors()
         rows = []
@@ -456,14 +454,13 @@ class App:
             entry = state.get(card["id"], {})
             candidate = self.candidate(card["id"])
             page = extract.has_page(card, state, self.paths.cache)
-            hand_entered = card["id"] in manual
             pending = (
-                False if hand_entered or not page
+                False if not page
                 else not extract.up_to_date(self.paths.candidates / f"{card['id']}.json", fetch.pages_hash(entry), settings["model"], entry)
             )
             rows.append({
                 "id": card["id"], "name": card["name"], "issuer": card["issuer"], "kind": card["rewardKind"],
-                "sourceUrl": card["sourceUrl"], "handEntered": hand_entered, "needsInfo": card.get("needsInfo"),
+                "sourceUrl": card["sourceUrl"], "needsInfo": card.get("needsInfo"),
                 "fetch": {
                     # fetch-state.json is committed but cache/ isn't, so a new checkout knows a page it doesn't have.
                     "status": "not-saved" if not fetch.text_saved(card["id"], entry, self.paths.cache) else entry.get("lastStatus", "never"),
@@ -488,7 +485,7 @@ class App:
         for row in rows:
             summary["fetched"] += row["fetch"]["hasPage"]
             summary["pending"] += row["pending"]
-            summary["extracted"] += bool(row["extract"] and row["extract"]["status"] in ("ok", "manual"))
+            summary["extracted"] += bool(row["extract"] and row["extract"]["status"] == "ok")
             summary["failed"] += bool(row["extract"] and row["extract"]["status"] == "failed")
             for name, count in (row["review"] or {}).items():
                 summary[name] += count
@@ -565,7 +562,7 @@ class App:
             "card": card, "fetch": state, "candidate": candidate,
             # each rule with its decision, as the person fixed it if they did (review.card_review)
             "review": review.card_review(candidate or review.empty_candidate(card_id), review.load_decisions(self.paths.decisions)),
-            "manual": fetch.read_json(self.paths.manual, {}).get(card_id), "page": page,
+            "page": page,
             "options": review.load_options(self.paths.options).get(card_id, {}),
             "color": self._color_detail(card),
         }
@@ -789,9 +786,8 @@ class App:
                 if len(chosen) < ticked:
                     return chosen, f"{len(chosen)} ticked card(s); {ticked - len(chosen)} skipped, no images noted (fetch them first)"
             if kind == "extract":
-                manual_ids = set(fetch.read_json(self.paths.manual, {}))
                 ticked = len(chosen)
-                chosen = [c for c in chosen if extract.has_page(c, state, self.paths.cache) or c["id"] in manual_ids]
+                chosen = [c for c in chosen if extract.has_page(c, state, self.paths.cache)]
                 if ids and not chosen:
                     raise Problem("None of the ticked cards has a fetched page here. Fetch them first.")
                 if len(chosen) < ticked:
@@ -804,12 +800,11 @@ class App:
             if which == "all":
                 chosen = cards
             return chosen, {"missing": "cards never fetched", "retry": "cards that failed or came back thin", "all": "every card"}.get(which, "")
-        manual = extract.load_manual(cards, self.paths.manual)
-        with_pages = [c for c in cards if extract.has_page(c, state, self.paths.cache) or c["id"] in manual]
+        with_pages = [c for c in cards if extract.has_page(c, state, self.paths.cache)]
         if which == "all":
             return with_pages, "every card with a page"
         model = self.settings()["model"]
-        return [c for c in with_pages if c["id"] in manual or not self._extracted(c, state, model)], "cards that need extracting"
+        return [c for c in with_pages if not self._extracted(c, state, model)], "cards that need extracting"
 
     def _extracted(self, card: dict, state: dict, model: str) -> bool:
         return extract.up_to_date(self.paths.candidates / f"{card['id']}.json", fetch.pages_hash(state[card["id"]]), model, state[card["id"]])
@@ -903,8 +898,8 @@ class App:
         job then fails, with the server's problem."""
         def work() -> None:
             fetched = self._fetch_pages(job, chosen)
-            state, manual = fetch.read_json(self.paths.state, {}), fetch.read_json(self.paths.manual, {})
-            ready = [c for c in chosen if extract.has_page(c, state, self.paths.cache) or c["id"] in manual]
+            state = fetch.read_json(self.paths.state, {})
+            ready = [c for c in chosen if extract.has_page(c, state, self.paths.cache)]
             job.next_stage(len(ready))
             server_problem, not_extracted = None, set()
             try:
@@ -912,7 +907,7 @@ class App:
             except extract.ServerProblem as problem:
                 server_problem = problem
                 model = self.settings()["model"]
-                not_extracted = {c["id"] for c in ready if c["id"] not in manual and not self._extracted(c, state, model)}
+                not_extracted = {c["id"] for c in ready if not self._extracted(c, state, model)}
             self._add_quarter_rules(chosen, not_extracted)
             self._report_quarters(job, chosen, fetched, not_extracted)
             if server_problem:
@@ -962,7 +957,7 @@ class App:
 
         def emit(event: dict) -> None:
             if event["event"] == "card-start":
-                job.start_card(event["name"], "(hand-entered)" if event["kind"] == "hand-entered" else f"· {client.model}")
+                job.start_card(event["name"], f"· {client.model}")
             else:
                 detail = "" if event["rules"] is None else f"{event['rules']} rules, {event['rejected']} rejected"
                 if event.get("stats"):
@@ -979,9 +974,8 @@ class App:
             if job.stop.is_set():
                 raise extract.Stopped
 
-        manual = extract.load_manual(cards, self.paths.manual)
         extract.process_cards(
-            chosen, state=state, manual=manual, client=client, chunk_chars=settings["chunkChars"], force=force,
+            chosen, state=state, client=client, chunk_chars=settings["chunkChars"], force=force,
             cache=self.paths.cache, candidates=candidates or self.paths.candidates, emit=emit,
             ensure_server=lambda: extract.check_server(client), progress=progress, should_stop=job.stop.is_set,
             follow_up=settings["followUps"],
@@ -1031,7 +1025,7 @@ class App:
             if candidate is None:
                 job.log(f"  {name}: not extracted yet, so it has no quarters to report", "error")
                 continue
-            if candidate.get("status") not in ("ok", "manual"):
+            if candidate.get("status") != "ok":
                 job.log(f"  {name}: extraction says {candidate.get('status')}. {' '.join(candidate.get('errors', [])[:1])}".rstrip(), "error")
             status = review.quarter_status(candidate, text, decisions, today)
             for summary in status["waiting"]:
@@ -1089,16 +1083,16 @@ class App:
     def bench_overview(self) -> dict:
         """The benchmark cards, and every run scored: the saved results first, then the runs, newest first."""
         expected, cards = self._expected(), {card["id"]: card for card in self.cards()}
-        state, manual = fetch.read_json(self.paths.state, {}), fetch.read_json(self.paths.manual, {})
+        state = fetch.read_json(self.paths.state, {})
         rows = []
         for card_id, wanted in expected.items():
             card = cards.get(card_id, {"id": card_id, "name": card_id, "issuer": ""})
             rows.append({
-                "id": card_id, "name": card["name"], "issuer": card["issuer"], "handEntered": card_id in manual,
+                "id": card_id, "name": card["name"], "issuer": card["issuer"],
                 "expected": sum(1 for want in wanted if not want.get("optional")), "optional": sum(1 for want in wanted if want.get("optional")),
                 "hasPage": card_id in cards and extract.has_page(card, state, self.paths.cache),
             })
-        saved_models = sorted({c.get("model") for c in (self.candidate(i) for i in expected) if c and c.get("model") and c.get("status") != "manual"})
+        saved_models = sorted({c.get("model") for c in (self.candidate(i) for i in expected) if c and c.get("model")})
         runs = [{"id": SAVED_RUN, "label": "Saved results", "note": "what the Cards tab and the review use", "state": "done",
                  "model": ", ".join(saved_models) or None, "score": bench_score.score(self.paths.candidates, expected)}]
         metas = [meta for meta in (self._run_meta(f) for f in self.paths.bench_runs.glob("*")) if meta] if self.paths.bench_runs.exists() else []
@@ -1229,9 +1223,9 @@ class App:
         label = body.get("label") or ""
         if not isinstance(label, str) or len(label) > 80 or not label.isprintable():
             raise Problem("A run's name is up to 80 plain characters")
-        state, manual = fetch.read_json(self.paths.state, {}), fetch.read_json(self.paths.manual, {})
+        state = fetch.read_json(self.paths.state, {})
         wanted = set(ids)
-        cards = [card for card in self.cards() if card["id"] in wanted and card["id"] not in manual]
+        cards = [card for card in self.cards() if card["id"] in wanted]
         ready = [card for card in cards if extract.has_page(card, state, self.paths.cache)]
         if not ready:
             raise Problem("None of these cards has a saved page here: fetch them on the Catalog tab first.")
