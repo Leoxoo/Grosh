@@ -217,8 +217,8 @@ struct BestCardTests {
         var layout = BestCardLayout.read("", listed: listed)
         layout = layout.toggled("groceries", in: listed)
         layout = layout.toggled("hotels", in: listed)
-        let arranged = layout.arranged(listed).map(\.reward.id)
-        let hotels = try #require(arranged.firstIndex(of: "hotels"))
+        let shown = layout.shown(listed).map(\.id)
+        let hotels = try #require(shown.firstIndex(of: "hotels"))
         layout = layout.moved(from: IndexSet(integer: hotels), to: 0, in: listed)
 
         let kept = BestCardLayout.read(layout.stored, listed: listed)
@@ -226,6 +226,59 @@ struct BestCardTests {
         #expect(Array(kept.shown(listed).map(\.id).prefix(3)) == ["hotels", "dining", "gas"])
         #expect(!kept.shown(listed).map(\.id).contains("groceries"))
         #expect(kept.arranged(listed).count == listed.count)
+    }
+
+    @Test func aTileShownAgainGoesAfterTheOtherShownTiles() {
+        let listed = RewardCategory.listed(own: [])
+        let starting = BestCardLayout.read("", listed: listed)
+        let shown = starting.shown(listed).map(\.id)
+        let layout = starting.toggled("dining", in: listed).toggled("hotels", in: listed).toggled("dining", in: listed)
+        #expect(layout.shown(listed).map(\.id) == shown.filter { $0 != "dining" } + ["hotels", "dining"])
+    }
+
+    @Test func movingReordersOnlyTheShownTilesAndLeavesTheHiddenOnesHidden() {
+        let listed = RewardCategory.listed(own: [])
+        let starting = BestCardLayout.read("", listed: listed)
+        let shown = starting.shown(listed).map(\.id)
+        // Dining, the first shown tile, to the end: past every shown tile, not among the hidden ones after them.
+        let layout = starting.moved(from: IndexSet(integer: 0), to: shown.count, in: listed)
+        #expect(layout.shown(listed).map(\.id) == Array(shown.dropFirst()) + ["dining"])
+        #expect(Set(layout.hidden) == Set(starting.hidden))
+    }
+
+    @Test func chooseRewardCategoriesListsTheShownOnesFirstInTheirOrderThenTheRestByName() {
+        let listed = RewardCategory.listed(own: [own])
+        let layout = BestCardLayout.read("", listed: listed)
+            .toggled("everything-else", in: listed).toggled("hotels", in: listed).toggled("dining", in: listed)
+        let choices = layout.choices(listed)
+        let shown = layout.shown(listed).map(\.id)
+        #expect(choices.map(\.reward.id).prefix(shown.count) == shown[...])
+        #expect(shown.last == "hotels")
+        #expect(choices.map(\.isShown) == shown.map { _ in true } + Array(repeating: false, count: listed.count - shown.count))
+        let hidden = choices.dropFirst(shown.count).map(\.reward.name)
+        #expect(hidden.last == RewardCategory.everythingElse.name)
+        let others = hidden.dropLast()
+        #expect(Array(others) == others.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+        #expect(others.contains("Dining"))
+        #expect(Set(choices.map(\.reward.id)) == Set(listed.map(\.id)))
+    }
+
+    @Test func aRowStaysWhereTheSheetOpenedItWhenItIsCheckedOrUnchecked() {
+        let listed = RewardCategory.listed(own: [own])
+        let starting = BestCardLayout.read("", listed: listed)
+        let opened = starting.choices(listed).map(\.reward.id)
+        let changed = starting.toggled("dining", in: listed).toggled("hotels", in: listed)
+        let rows = changed.choices(listed, inOrderOf: opened)
+        #expect(rows.map(\.reward.id) == opened)
+        #expect(rows.first { $0.reward.id == "dining" }?.isShown == false)
+        #expect(rows.first { $0.reward.id == "hotels" }?.isShown == true)
+        // Opened again, they move to their places.
+        #expect(changed.choices(listed).map(\.reward.id) != opened)
+    }
+
+    @Test func eachColumnChoiceHasItsCount() {
+        #expect(BestCardColumns.allCases.map(\.count) == [1, 2, 3])
+        #expect(AppSettings.bestCardColumns.defaultValue == .three)
     }
 
     @Test func aRewardCategoryAddedLaterShowsAtTheEndAndADeletedOneGoes() {

@@ -22,6 +22,8 @@ A person also sets options on a whole card, saved in card-options.json (committe
 what each bonus covering it adds over the base, not only the best single rate (CARD_OPTIONS).
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import sys
@@ -41,7 +43,7 @@ CARD_OPTIONS = {
 DECISION_VALUES = ("accept", "reject")
 # What a decision on a rule a person added keeps: the rule, and why the checks didn't back it, if they didn't.
 ADDED_FIELDS = ("added", "overrides")
-# What a rule a person adds starts from: the fields RULE_SCHEMA requires, besides the ones a rule can't be added without.
+# What a rule a person adds starts from: every field of a rule (extract.RULE_FIELDS), besides the ones a rule can't be added without.
 ADD_DEFAULTS = {
     "categories": [], "selection": "fixed", "picks": None, "hasOtherChoices": False, "capAmount": None, "capPeriod": None,
     "requires": [], "paysWith": None, "merchants": [], "validFrom": None, "validTo": None, "firstMonths": None, "tier": None,
@@ -212,7 +214,7 @@ def add_rule(card: dict, candidate: dict | None, fields: dict, page_text: str | 
 def edit(candidate: dict, key: str, changes: dict, page_text: str | None, path: Path = DECISIONS, today: str = "",
          vouch: bool = False) -> dict:
     """Fix what one of the candidate's rules says (EDITABLE fields only) and accept the fixed rule. It is checked
-    like any proposal, against `page_text` when there is one; a hand-entered rule whose quote the page doesn't
+    like any proposal, against `page_text` when there is one; a rule added by hand whose quote the page doesn't
     confirm is checked without it, as it was entered. A fixed rule given several categories is one rule per category
     with the same quote, as the extraction does it: the first replaces this rule and the others are added beside it
     (add_rule's "added"), each checked on its own. If the checks don't back a rule, NeedsVouching says why and nothing
@@ -224,7 +226,7 @@ def edit(candidate: dict, key: str, changes: dict, page_text: str | None, path: 
         raise ValueError("A rule read from the quarterly calendar can't be fixed: reject it, and fix the rotating bonus its rate comes from")
     if not changes or set(changes) - set(EDITABLE):
         raise ValueError(f"Only these can be changed: {', '.join(EDITABLE)}")
-    proposal = {field: rule.get(field) for field in extract.RULE_SCHEMA["required"] if field != "quote"}
+    proposal = {field: rule.get(field) for field in extract.RULE_FIELDS if field != "quote"}
     proposal.update(changes, quote=rule["evidence"]["quote"])
     page_norm, rows = (extract.normalize(page_text), extract.tier_rows(page_text)) if page_text else (None, None)
     categories = proposal.get("categories")
@@ -291,7 +293,7 @@ def rule_warnings(rule: dict) -> list[str]:
     """What a reviewer should check about this one rule, beyond reading its quote."""
     warnings = []
     if rule.get("verified") == "manual":
-        warnings.append("hand-entered, and the saved page doesn't confirm the quote: check it on the page")
+        warnings.append("added by hand, and no saved page confirms the quote: check it on the page")
     if rule.get("verified") == "override":
         warnings.append("the checks didn't back this rule and you used it anyway: check it against the page")
     if rule.get("verified") == "calendar":

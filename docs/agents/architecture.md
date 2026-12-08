@@ -44,7 +44,7 @@ Screens read the day from `@Environment(\.today)`, a `CalendarDay`. The app sets
 
 **Balances and sums read `LedgerEntry`.** A `LedgerEntry` copies a transaction's wallet, day and amount once and is refreshed only when a save changes them. Balance-style code takes `some Sequence<some DatedAmount>` and works on either. Reading a model's properties while a screen draws is the slow path; 16k of them is a quarter of a second.
 
-**One pass, keyed by identity.** Totals over many wallets or categories are one loop into a `[ObjectIdentifier: Int]` (see `WalletBalances`), never a filter per wallet. Sort keys are read once before sorting (`TransactionOrder`).
+**One pass, keyed by identity.** Totals over many wallets or categories are one loop into a `[ObjectIdentifier: Int]` (see `WalletBalances`), never a filter per wallet. Sort keys are read once before sorting (`TransactionOrder`). An `ObjectIdentifier` only names a model while something holds that object: a result that outlives the loop, or is read from models nothing holds (the saved month totals' wallets), is keyed by `persistentModelID`, converted once per wallet at the end. Otherwise the context may hand the screen new objects at new addresses, and a wallet reads $0 or another wallet's balance.
 
 **Computed properties on a model stay in memory.** A model's computed property is read per row, per balance and per report pass, so it may only read the model's own stored values. Two things turn it into a per-row store hit:
 
@@ -66,7 +66,7 @@ Each step has a budget in `GroshTests/BenchmarkBudgets.swift`, and a step over i
 
 ## House style
 
-- **Customize** (`slider.horizontal.3`) is the one button for choosing what a screen shows and in what order, such as Best Card's tiles. Edit stays for changing the user's own data, such as the order of their categories or wallets.
+- **Customize** (`slider.horizontal.3`) is the one button for choosing what a screen shows and in what order, such as Best Card's tiles; where there is more than one choice, it opens a menu of them, as Best Card's Layout, Choose Reward Categories and Reorder Reward Categories. Edit stays for changing the user's own data, such as the order of their categories or wallets.
 
 - **Doc comments** say in the user's words what something is or does, using glossary terms, and cite the ADR that decides it (`(ADR-0004)`). They explain *why* a choice was made when the code can't.
 - **Commit subjects** describe the user-visible change in plain English ("Keep every transaction in memory instead of re-reading the store after each save"), not the code edit.

@@ -1,5 +1,7 @@
 """Offline tests for extract.py (no LM Studio needed): python3 -m unittest discover -s tools/rewards-catalog"""
 
+from __future__ import annotations
+
 import io
 import json
 import re
@@ -9,7 +11,7 @@ import urllib.error
 
 import extract
 import fetch
-from extract import extract_card, manual_candidate, normalize, validate_rule
+from extract import extract_card, normalize, validate_rule
 
 CARD = {"id": "bank-savor", "name": "Savor Rewards", "issuer": "Bank", "rewardKind": "cashback", "sourceUrl": "https://x.test/savor"}
 CHOICE = "Earn 3% cash back in the category of your choice: gas, online shopping, dining, travel, drug stores or home improvement."
@@ -158,7 +160,7 @@ class ValidateRuleTests(unittest.TestCase):
         self.assertIn("doesn't mention", validate_rule(rule(categories=["pet-stores"], quote="Earn 3% at gas stations."), None))
         extract.load_extra_categories(path)  # a restart reads what was saved
         self.assertIn("pet-stores", extract.CATEGORIES)
-        self.assertIn("pet-stores", extract.build_messages({"name": "A", "rewardKind": "cashback", "issuer": "I", "sourceUrl": "u"}, "x")[-1]["content"])
+        self.assertIn("pet-stores", extract.build_messages({"name": "A", "rewardKind": "cashback", "issuer": "I", "sourceUrl": "u"}, "x")[0]["content"])
 
     def test_a_category_that_cannot_be_used_is_refused_with_why(self):
         import tempfile
@@ -562,10 +564,10 @@ class WhatCountsAsWhatTests(unittest.TestCase):
             "3% Cash Back on gas at U.S. Gas Stations", "3% cash back on gas at U.S. gas stations on up to $6,000 per year.",
         ])
 
-    def test_follow_ups_ask_the_full_sentences_first_and_skip_what_they_covered(self):
+    def test_follow_ups_are_asked_together_longest_first_and_a_heading_doesnt_drop_a_cap(self):
         # Blue Cash Everyday: the model returned nothing for the chunk, and each heading sits above the sentence
-        # that states its cap. Asked in page order, the six follow-ups went to the 3% headings and sentences, a
-        # heading gave an uncapped gas rule, and the 1% base rate was never asked about.
+        # that states its cap. The sentences no rule covers are asked about in one call, the longest first, and the
+        # gas heading's uncapped reading of the capped gas rate is dropped.
         stated = [
             ("3% Cash Back at U.S. Supermarkets", None),
             ("Card Members can earn 3% cash back on eligible purchases at U.S. supermarkets, on up to $6,000 per year in purchases (then 1%).", "groceries"),
@@ -587,18 +589,25 @@ class WhatCountsAsWhatTests(unittest.TestCase):
         asked = []
 
         def complete(messages):
-            alone = next((line for line, _ in stated if '"""\n' + line + '\n"""' in messages[-1]["content"]), None)
-            asked.append(alone)
-            return json.dumps({"cardConditions": [], "rules": [rules[alone]] if alone in rules else []})
+            text = messages[-1]["content"].split('"""\n')[-1].rsplit('\n"""', 1)[0]
+            asked.append(text.splitlines())
+            if text == extract.model_text(page):
+                return json.dumps({"rules": []})  # the chunk
+            return json.dumps({"rules": [rules[line] for line in text.splitlines() if line in rules]})
 
         result = extract_card(BLUE_CASH_CARD, page, "h", complete, "m")
         self.assertEqual(
             sorted((r["categories"][0], r["rate"], r["capAmount"]) for r in result["rules"]),
             [("everything-else", 1, None), ("gas", 3, 6000), ("groceries", 3, 6000), ("online-shopping", 3, 6000)],
         )
-        self.assertEqual(result["followUps"], 4)  # the four sentences; the headings were covered by then
-        self.assertNotIn("3% Cash Back on gas at U.S. Gas Stations", asked)
+        self.assertEqual(len(asked), 2)  # the chunk, then every follow-up in one call
+        self.assertEqual(asked[1], sorted(asked[1], key=len, reverse=True))
+        self.assertEqual(result["followUps"], len(asked[1]))
         self.assertEqual(result["warnings"], [])
+
+    def test_a_follow_up_sentence_inside_a_longer_one_is_not_asked_again(self):
+        longer = "Earn 3% cash back on dining, on up to $6,000 per year."
+        self.assertEqual(extract.follow_up_sentences(["Earn 3% cash back on dining", longer], []), [longer])
 
     def test_a_part_the_model_returns_nothing_for_is_asked_again_in_smaller_pieces(self):
         # qwen answered Blue Cash Everyday's whole rates section (5,151 characters) with no rules in 3 seconds, and
@@ -622,6 +631,26 @@ class WhatCountsAsWhatTests(unittest.TestCase):
         self.assertGreater(sizes[0], extract.RETRY_CHUNK_CHARS)
         self.assertTrue(all(size <= extract.RETRY_CHUNK_CHARS for size in sizes[1:]))
         self.assertEqual((result["status"], result["warnings"]), ("ok", []))
+
+    def test_a_piece_with_no_rate_of_this_cards_left_to_find_is_not_asked(self):
+        # A long part with no rules is asked again only in the pieces that state a rate of this card's that no rule covers
+        # yet: a restatement of a rate already found adds nothing (nor does another card's rate).
+        base = "Earn 1% cash back on all other purchases."
+        terms = [f"Excludes purchases of type {n} and anything like them." for n in range(40)]
+        page = "\n".join(["Blue Cash Everyday", base, *terms, base])
+        asked = []
+
+        def complete(messages):
+            part = messages[-1]["content"].split('"""\n', 1)[1].rsplit('\n"""', 1)[0]
+            asked.append(part)
+            if len(part) > extract.RETRY_CHUNK_CHARS:
+                return json.dumps({"rules": []})
+            return json.dumps({"rules": [rule(categories=["everything-else"], rate=1, quote=base)] if base in part else []})
+
+        result = extract_card(BLUE_CASH_CARD, page, "h", complete, "m", follow_up=False)
+        self.assertEqual([r["rate"] for r in result["rules"]], [1])
+        self.assertEqual(len(extract.chunk_lines(asked[0], extract.RETRY_CHUNK_CHARS)), 2)  # two pieces, both with the base rate
+        self.assertEqual(len(asked), 2)  # the part, then only its first piece: the second's rate is covered by then
 
     def test_a_short_part_with_no_rules_is_not_asked_again(self):
         model = FakeModel([])
@@ -860,11 +889,6 @@ class FirstMonthsAndNeedsTests(unittest.TestCase):
         by_rate = {r["rate"]: r for r in result["rules"]}
         self.assertEqual((by_rate[6]["firstMonths"], by_rate[6]["needs"]), (12, ["choice-categories", "account-opened"]))
 
-    def test_hand_entered_rules_get_needs_too_even_without_the_field(self):
-        legacy = {k: v for k, v in choice_rule().items() if k != "firstMonths"}
-        result = manual_candidate(CARD, {"rules": [legacy]}, PAGE, "h")
-        self.assertEqual((result["needs"], result["rules"][0]["firstMonths"]), (["choice-categories"], None))
-
 
 class PageTextTests(unittest.TestCase):
     def test_numbers_in(self):
@@ -1007,21 +1031,21 @@ class ExtractCardTests(unittest.TestCase):
     def test_the_prompt_names_the_card_and_carries_the_page(self):
         model = FakeModel([])
         self.run_card(model)
-        user = model.asked[0][1]["content"]
+        system, user = model.asked[0][0]["content"], model.asked[0][1]["content"]
         self.assertIn('"Savor Rewards"', user)
         self.assertIn("Earn 5% cash back on hotels", user)
         for word in ("choose", "top-spend", "paysWith", "merchants", "validFrom", "cardConditions", "preferred-rewards-tier", "tier:"):
-            self.assertIn(word, user)
+            self.assertIn(word, system)
 
-    def test_everything_that_is_the_same_for_every_card_comes_first_so_servers_can_cache_it(self):
-        import os
+    def test_everything_that_is_the_same_for_every_card_is_the_system_message_so_servers_can_cache_it(self):
+        # LM Studio keeps its cache at message ends: instructions in the user message beside the card were read again
+        # on every call.
         a = extract.build_messages(CARD, "Earn 3% on dining.")
         b = extract.build_messages({**CARD, "name": "Another Card", "issuer": "Other Bank", "rewardKind": "points"}, "Earn 2X on gas.")
-        self.assertEqual(a[0], b[0])  # the system message
-        shared = os.path.commonprefix([a[1]["content"], b[1]["content"]])
-        self.assertGreater(len(shared), 3000)  # all the rules
-        self.assertNotIn("Savor", shared)
-        self.assertLess(len(a[1]["content"]) - len(shared), 400)  # only the card line and the page text differ
+        self.assertEqual(a[0], b[0])
+        self.assertGreater(len(a[0]["content"]), 3000)  # all the rules
+        self.assertNotIn("Savor", a[0]["content"])
+        self.assertLess(len(a[1]["content"]), 200)  # only the card line and the page text
         self.assertTrue(a[1]["content"].index('"Savor Rewards"') < a[1]["content"].index("Earn 3% on dining."))
 
     def test_the_same_rule_from_several_chunks_is_kept_once(self):
@@ -1326,10 +1350,106 @@ class RedirectedPageTests(unittest.TestCase):
             path = Path(tmp) / "c.json"
             old = {"status": "ok", "pageHash": "h", "model": "m", "promptVersion": extract.PROMPT_VERSION}
             fetch.write_json(path, old)
-            self.assertTrue(extract.up_to_date(path, "h", "m"))
-            self.assertFalse(extract.up_to_date(path, "h", "m", self.ENTRY))  # its rules were another card's
+            self.assertTrue(extract.up_to_date(path, {"hash": "h"}))
+            self.assertFalse(extract.up_to_date(path, {**self.ENTRY, "hash": "h"}))  # its rules were another card's
             fetch.write_json(path, extract.redirected_candidate(CARD, self.ENTRY, "h", "other-model"))
-            self.assertTrue(extract.up_to_date(path, "h", "m", self.ENTRY))  # whatever the model
+            self.assertTrue(extract.up_to_date(path, {**self.ENTRY, "hash": "h"}))
+
+
+class OutOfDateTests(unittest.TestCase):
+    """A card is extracted again only when the text a model reads of its pages changed: not for the rest of the page,
+    and not for a new model or prompt, which a person asks for by redoing cards."""
+
+    PAGE = "Home\nCards\nHelp\nSavor Rewards\nEarn 3% cash back on dining.\nEarn 1% cash back on all other purchases."
+
+    def setUp(self) -> None:
+        import tempfile
+        from pathlib import Path
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache, self.asked, self.state = Path(tmp.name), [], {}
+        (self.cache / CARD["id"]).mkdir()
+
+    def save_page(self, text: str) -> None:
+        (self.cache / CARD["id"] / "latest.txt").write_text(text)
+        self.state[CARD["id"]] = {"hash": fetch.text_hash(text), "readingHash": fetch.text_reading_hash(text)}
+
+    def run_cards(self, model: str = "m") -> int:
+        """Extract the card unless it is up to date; how many times the model was asked."""
+        def urlopen(request, timeout):
+            self.asked.append(model)
+            return io.BytesIO(json.dumps({"choices": [{"message": {"content": json.dumps({"cardConditions": [], "rules": []})}}],
+                                          "usage": {}}).encode())
+        before = len(self.asked)
+        extract.process_cards([CARD], state=self.state, client=extract.ChatServer("http://x", model, urlopen=urlopen),
+                              chunk_chars=12000, force=False, cache=self.cache, candidates=self.cache / "c", emit=lambda event: None,
+                              follow_up=False)
+        return len(self.asked) - before
+
+    def candidate(self) -> dict:
+        return json.loads((self.cache / "c" / f"{CARD['id']}.json").read_text())
+
+    def test_only_a_change_to_what_the_model_reads_makes_a_card_out_of_date(self):
+        self.save_page(self.PAGE)
+        self.assertGreater(self.run_cards(), 0)
+        self.assertEqual(self.run_cards(), 0)
+        self.save_page(self.PAGE.replace("Home", "Start"))  # the menu changed
+        self.assertEqual(self.run_cards(), 0)
+        self.assertEqual(self.run_cards(model="newer"), 0)  # a new model is no reason
+        self.save_page(self.PAGE.replace("3%", "4%"))
+        self.assertGreater(self.run_cards(), 0)
+
+    def test_an_extraction_from_before_readings_were_kept_stays_current_while_its_page_does(self):
+        self.save_page(self.PAGE)
+        entry = self.state[CARD["id"]]
+        fetch.write_json(self.cache / "c" / f"{CARD['id']}.json", {"status": "ok", "pageHash": entry["hash"], "model": "m", "promptVersion": "1"})
+        self.assertEqual(self.run_cards(), 0)
+        self.assertEqual(self.candidate()["readingHash"], entry["readingHash"])  # noted, so a later menu change isn't a change
+        self.save_page(self.PAGE.replace("Home", "Start"))
+        self.assertEqual(self.run_cards(), 0)
+
+    def test_an_extraction_from_before_readings_were_kept_whose_page_changed_is_out_of_date(self):
+        self.save_page(self.PAGE)
+        fetch.write_json(self.cache / "c" / f"{CARD['id']}.json", {"status": "ok", "pageHash": "older", "model": "m", "promptVersion": "1"})
+        self.assertGreater(self.run_cards(), 0)
+        self.assertEqual(self.candidate()["readingHash"], self.state[CARD["id"]]["readingHash"])
+
+    def test_a_redirected_card_stays_done_when_only_the_listings_menu_changes(self):
+        self.save_page(self.PAGE)
+        redirect = {"url": "https://x.test/cards/card/savor/", "finalUrl": "https://x.test/cards/"}
+        self.state[CARD["id"]].update(redirect)
+        self.run_cards()
+        self.assertEqual(self.candidate()["status"], "wrong-page")
+        self.save_page(self.PAGE.replace("Home", "Start"))
+        self.state[CARD["id"]].update(redirect)
+        self.assertTrue(extract.up_to_date(self.cache / "c" / f"{CARD['id']}.json", self.state[CARD["id"]]))
+
+    def test_a_failed_extraction_is_to_do_again_but_not_out_of_date(self):
+        self.save_page(self.PAGE)
+        self.run_cards()
+        entry = self.state[CARD["id"]]
+        self.assertFalse(extract.out_of_date(self.candidate(), entry))
+        self.assertFalse(extract.out_of_date({**self.candidate(), "status": "failed"}, entry))
+        self.assertTrue(extract.out_of_date({**self.candidate(), "readingHash": "older"}, entry))
+        self.assertFalse(extract.out_of_date(None, entry))  # never extracted: that is not being out of date
+
+    def test_readings_are_noted_on_old_extractions_before_their_pages_change(self):
+        self.save_page(self.PAGE)
+        entry = self.state[CARD["id"]]
+        reading = entry.pop("readingHash")  # fetched, and extracted, before readings were kept
+        path = self.cache / "c" / f"{CARD['id']}.json"
+        fetch.write_json(path, {"status": "ok", "pageHash": entry["hash"], "model": "m", "promptVersion": "1"})
+        self.assertEqual(extract.note_readings([CARD], self.state, self.cache, self.cache / "c"), 1)
+        self.assertEqual(self.candidate()["readingHash"], reading)
+        self.save_page(self.PAGE.replace("Home", "Start"))  # then the menu changed
+        self.assertTrue(extract.up_to_date(path, self.state[CARD["id"]]))
+        self.assertEqual(extract.note_readings([CARD], self.state, self.cache, self.cache / "c"), 0)
+
+    def test_a_failed_extraction_is_tried_again(self):
+        self.save_page(self.PAGE)
+        self.run_cards()
+        fetch.write_json(self.cache / "c" / f"{CARD['id']}.json", {**self.candidate(), "status": "failed"})
+        self.assertGreater(self.run_cards(), 0)
 
 
 class VouchedRuleTests(unittest.TestCase):
@@ -1364,7 +1484,7 @@ class StatsTests(unittest.TestCase):
             (cache / CARD["id"]).mkdir()
             (cache / CARD["id"] / "latest.txt").write_text("Savor Rewards\nAPR 3% on purchases.")
             events = []
-            extract.process_cards([CARD], state={CARD["id"]: {"hash": "h"}}, manual={}, client=server, chunk_chars=12000, force=True,
+            extract.process_cards([CARD], state={CARD["id"]: {"hash": "h"}}, client=server, chunk_chars=12000, force=True,
                                   cache=cache, candidates=cache / "c", emit=events.append)
             saved = json.loads((cache / "c" / f"{CARD['id']}.json").read_text())
         self.assertEqual((saved["stats"]["calls"], saved["stats"]["promptTokens"], saved["stats"]["cachedTokens"]), (1, 90, 80))
@@ -1377,7 +1497,7 @@ class StatsTests(unittest.TestCase):
             return io.BytesIO(json.dumps({"choices": [{"message": {"content": json.dumps({"cardConditions": [], "rules": [
                 rule(categories=[], selection="rotating", rate=5, quote=self.ROTATING)]})}}], "usage": {}}).encode())
         events = []
-        extract.process_cards([self.CALENDAR_CARD], state=state, manual={}, client=extract.ChatServer("http://x", "m", urlopen=urlopen),
+        extract.process_cards([self.CALENDAR_CARD], state=state, client=extract.ChatServer("http://x", "m", urlopen=urlopen),
                               chunk_chars=12000, force=False, cache=cache, candidates=cache / "c", emit=events.append, follow_up=False)
         return events
 
@@ -1498,46 +1618,6 @@ class PaidWithAndMerchantsTests(unittest.TestCase):
         self.assertTrue(any("no rate for all other purchases" in w for w in warnings), warnings)
 
 
-class ManualRulesTests(unittest.TestCase):
-    APPLE_RULE = rule(categories=[], rate=2, paysWith="Apple Pay", quote=APPLE)
-
-    def candidate(self, entry, text=PAGE):
-        return manual_candidate(CARD, entry, text, "hash1")
-
-    def test_a_rule_whose_quote_is_on_the_page_is_page_verified(self):
-        result = self.candidate({"rules": [self.APPLE_RULE]})
-        self.assertEqual((result["status"], result["model"], [r["verified"] for r in result["rules"]]), ("manual", "manual", ["page"]))
-
-    def test_a_rule_the_page_cannot_confirm_is_kept_as_manual(self):
-        for text in (None, "A page that says nothing about this card."):
-            result = self.candidate({"rules": [self.APPLE_RULE]}, text)
-            self.assertEqual([r["verified"] for r in result["rules"]], ["manual"], text)
-
-    def test_a_choice_rule_is_page_verified_when_the_page_lists_the_choices_and_manual_when_it_cannot(self):
-        entry = {"rules": [choice_rule()]}
-        self.assertEqual([r["verified"] for r in self.candidate(entry)["rules"]], ["page"])
-        self.assertEqual([r["verified"] for r in self.candidate(entry, None)["rules"]], ["manual"])
-        bare = "Earn 3% cash back in the category of your choice."
-        self.assertEqual([r["verified"] for r in self.candidate({"rules": [choice_rule(quote=bare)]}, bare)["rules"]], ["manual"])
-
-    def test_a_rule_that_breaks_the_shape_rules_is_rejected_even_by_hand(self):
-        bad = rule(rate=4, quote=APPLE)
-        result = self.candidate({"rules": [bad]})
-        self.assertEqual((result["rules"], result["status"]), ([], "no-rules"))
-        self.assertIn("not in the quote", result["rejected"][0]["reason"])
-
-    def test_every_hand_entered_rule_passes_the_checks_that_need_no_page(self):
-        manual = json.loads(extract.MANUAL_RULES.read_text(encoding="utf-8"))
-        for card_id, entry in manual.items():
-            for proposal in entry.get("rules", []):
-                self.assertIsNone(validate_rule(proposal), f"{card_id}: {proposal['quote'][:80]}")
-
-    def test_card_conditions_say_whether_the_page_has_them(self):
-        self.assertTrue(self.candidate({"rules": [self.APPLE_RULE], "cardConditions": [WALLETS]})["cardConditionsOnPage"])
-        self.assertFalse(self.candidate({"rules": [self.APPLE_RULE], "cardConditions": ["Typed in."]})["cardConditionsOnPage"])
-        self.assertFalse(self.candidate({"rules": [self.APPLE_RULE], "cardConditions": [WALLETS]}, None)["cardConditionsOnPage"])
-
-
 class LMStudioTests(unittest.TestCase):
     def client(self, payload):
         calls = []
@@ -1560,11 +1640,21 @@ class LMStudioTests(unittest.TestCase):
         self.assertEqual(body["response_format"]["type"], "json_schema")
         self.assertEqual(calls[0].full_url, "http://lm.test/v1/chat/completions")
 
-    def test_the_schema_asks_for_every_field_the_validator_reads(self):
+    def test_the_schema_offers_every_field_the_validator_reads_and_fills_the_ones_left_out(self):
         fields = set(extract.RULE_SCHEMA["properties"])
-        self.assertEqual(fields, set(extract.RULE_SCHEMA["required"]))
         self.assertEqual(fields, set(rule()))
         self.assertNotIn("needs", fields)  # derived from the rule, never taken from the model
+        # A field the schema doesn't require has a default, or (the unit) is read from the quote.
+        self.assertEqual(fields - set(extract.RULE_SCHEMA["required"]) - {"unit"}, set(extract.RULE_DEFAULTS))
+
+    def test_a_rule_that_leaves_out_its_empty_fields_is_read_whole(self):
+        short = {"categories": ["dining"], "selection": "fixed", "rate": 3, "quote": "Earn 3% cash back on dining."}
+        filled = extract.with_defaults(short)
+        self.assertEqual(set(filled), set(rule()))
+        self.assertEqual((filled["unit"], filled["picks"], filled["requires"], filled["conditions"]), ("percent", None, [], []))
+        self.assertEqual(extract.with_defaults({**short, "quote": "Earn 3X points on dining."})["unit"], "per-dollar")
+        self.assertEqual(extract.with_defaults({**short, "unit": "per-dollar"})["unit"], "per-dollar")  # the model's, when given
+        self.assertIsNone(extract.validate_rule(filled, extract.normalize(short["quote"])))
 
     def test_a_refused_request_carries_lm_studios_explanation(self):
         import urllib.error
@@ -1623,6 +1713,21 @@ class LMStudioTests(unittest.TestCase):
         body = calls[0]
         self.assertEqual((body["reasoning_effort"], body["max_tokens"], body["model"]), ("low", 123, "m"))
         self.assertEqual([m["content"] for m in body["messages"]], ["s", "find rates\n\n/no_think"])
+
+    def test_reasoning_is_sent_as_reasoning_effort_and_a_try_may_change_it(self):
+        calls = []
+
+        def urlopen(request, timeout):
+            calls.append(json.loads(request.data))
+            return io.BytesIO(json.dumps({"choices": [{"message": {"content": "{}"}}]}).encode())
+
+        client = extract.ChatServer("http://lm.test/v1", "m", urlopen=urlopen, reasoning_effort="none", extra_body={"top_p": 0.9})
+        client.complete([{"role": "user", "content": "find rates"}])
+        client.complete([{"role": "user", "content": "hi"}], free=True, extra_body={"reasoning_effort": "high"})
+        self.assertEqual([(b["reasoning_effort"], b["top_p"]) for b in calls], [("none", 0.9), ("high", 0.9)])
+        self.assertNotIn("reasoning_effort", self.client({"choices": [{"message": {"content": "{}"}}]})[0].extra_body)
+        with self.assertRaises(ValueError):
+            extract.ChatServer("http://x", "m", reasoning_effort="lots")
 
     def test_how_a_reply_ended_is_kept(self):
         client, _ = self.client({"choices": [{"finish_reason": "stop", "message": {"content": "{}"}}], "usage": {"completion_tokens": 2}})

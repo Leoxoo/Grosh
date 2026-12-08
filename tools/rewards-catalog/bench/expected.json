@@ -5,19 +5,111 @@
     {"categories": ["gas"], "selection": "fixed", "rate": 3, "capAmount": 6000, "capPeriod": "year"},
     {"categories": ["everything-else"], "selection": "fixed", "rate": 1}
   ],
+  "american-express-blue-cash-preferred": [
+    {"categories": ["groceries"], "selection": "fixed", "rate": 6, "capAmount": 6000, "capPeriod": "year"},
+    {"categories": ["streaming"], "selection": "fixed", "rate": 6},
+    {"categories": ["transit"], "selection": "fixed", "rate": 3},
+    {"categories": ["gas"], "selection": "fixed", "rate": 3},
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 1}
+  ],
+  "american-express-gold": [
+    {"categories": ["dining"], "selection": "fixed", "rate": 4, "capAmount": 50000, "capPeriod": "year"},
+    {"categories": ["groceries"], "selection": "fixed", "rate": 4, "capAmount": 25000, "capPeriod": "year"},
+    {"categories": ["hotels"], "selection": "fixed", "rate": 5, "requires": ["issuer-booking"]},
+    {"categories": ["airlines"], "selection": "fixed", "rate": 3, "requires": []},
+    {"categories": ["travel"], "selection": "fixed", "rate": 2, "requires": ["issuer-booking"]},
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 1}
+  ],
+  "american-express-hilton-honors": [
+    {"categories": [], "merchants": ["Hilton"], "selection": "fixed", "rate": 7, "or": [{"categories": ["hotels"]}]},
+    {"categories": ["dining"], "selection": "fixed", "rate": 5},
+    {"categories": ["gas"], "selection": "fixed", "rate": 5},
+    {"categories": ["groceries"], "selection": "fixed", "rate": 5},
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 3}
+  ],
+  "bank-of-america-business-advantage-travel-rewards": [
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 1.5, "requires": []},
+    {"categories": ["travel"], "selection": "fixed", "rate": 3, "requires": ["issuer-booking"]},
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 2.62, "requires": ["preferred-rewards-tier"]},
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 1.87, "requires": ["preferred-rewards-tier"], "optional": true},
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 2.25, "requires": ["preferred-rewards-tier"], "optional": true},
+    {"categories": ["travel"], "selection": "fixed", "rate": 3.75, "optional": true},
+    {"categories": ["travel"], "selection": "fixed", "rate": 4.5, "optional": true},
+    {"categories": ["travel"], "selection": "fixed", "rate": 5.25, "optional": true}
+  ],
+  "bank-of-america-business-advantage-unlimited-cash": [
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 1.5, "requires": []},
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 2.62, "requires": ["preferred-rewards-tier"]},
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 1.87, "requires": ["preferred-rewards-tier"], "optional": true},
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 2.25, "requires": ["preferred-rewards-tier"], "optional": true}
+  ],
   "capital-one-savor": [
     {"categories": ["dining"], "selection": "fixed", "rate": 3},
     {"categories": ["groceries"], "selection": "fixed", "rate": 3},
+    {"categories": ["entertainment"], "selection": "fixed", "rate": 3},
     {"categories": ["streaming"], "selection": "fixed", "rate": 3},
-    {"categories": ["travel"], "selection": "fixed", "rate": 5, "requires": ["issuer-booking"]},
+    {"categories": ["travel"], "selection": "fixed", "rate": 5, "requires": ["issuer-booking"], "or": [{"categories": ["hotels"]}]},
+    {"categories": [], "merchants": ["Capital One Entertainment"], "selection": "fixed", "rate": 8},
     {"categories": ["everything-else"], "selection": "fixed", "rate": 1}
+  ],
+  "capital-one-venture-rewards": [
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 2},
+    {"categories": ["travel"], "selection": "fixed", "rate": 5, "requires": ["issuer-booking"], "or": [{"categories": ["hotels"]}]},
+    {"categories": [], "merchants": ["Capital One Entertainment"], "selection": "fixed", "rate": 5}
   ],
   "chase-freedom-flex": [
     {"categories": ["dining"], "selection": "fixed", "rate": 3},
     {"categories": ["drugstores"], "selection": "fixed", "rate": 3},
     {"categories": ["travel"], "selection": "fixed", "rate": 5, "requires": ["issuer-booking"]},
     {"categories": ["everything-else"], "selection": "fixed", "rate": 1},
-    {"categories": [], "selection": "rotating", "rate": 5, "capAmount": 1500, "capPeriod": "quarter", "requires": ["activation"]}
+    {"categories": [], "selection": "rotating", "rate": 5, "capAmount": 1500, "capPeriod": "quarter", "requires": ["activation"]},
+    {"categories": [], "merchants": ["Lyft"], "selection": "fixed", "rate": 2, "optional": true}
+  ],
+  "chase-ihg-premier": [
+    {"categories": [], "merchants": ["IHG"], "selection": "fixed", "rate": 10, "or": [{"categories": ["hotels"]}]},
+    {"categories": ["dining"], "selection": "fixed", "rate": 5},
+    {"categories": ["groceries"], "selection": "fixed", "rate": 5},
+    {"categories": ["gas"], "selection": "fixed", "rate": 5},
+    {"categories": ["airlines"], "selection": "fixed", "rate": 5},
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 3},
+    {"categories": ["travel"], "selection": "fixed", "rate": 5, "optional": true},
+    {"categories": ["travel"], "selection": "fixed", "rate": 3, "optional": true},
+    {"categories": ["car-rentals"], "selection": "fixed", "rate": 5}
+  ],
+  "chase-sapphire-preferred": [
+    {"categories": ["travel"], "selection": "fixed", "rate": 5, "requires": ["issuer-booking"]},
+    {"categories": ["dining"], "selection": "fixed", "rate": 3},
+    {"categories": ["gas"], "selection": "fixed", "rate": 3},
+    {"categories": ["ev-charging"], "selection": "fixed", "rate": 3},
+    {"categories": ["streaming"], "selection": "fixed", "rate": 3},
+    {"categories": ["groceries"], "selection": "fixed", "rate": 3},
+    {"categories": ["travel"], "selection": "fixed", "rate": 2, "requires": []},
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 1},
+    {"categories": [], "merchants": ["Peloton"], "selection": "fixed", "rate": 5, "optional": true},
+    {"categories": [], "merchants": ["Lyft"], "selection": "fixed", "rate": 5, "optional": true}
+  ],
+  "citi-costco-anywhere": [
+    {"categories": [], "merchants": ["Costco"], "selection": "fixed", "rate": 5, "capAmount": 7000, "capPeriod": "year", "or": [{"categories": ["gas"]}]},
+    {"categories": ["gas"], "selection": "fixed", "rate": 4, "capAmount": 7000, "capPeriod": "year"},
+    {"categories": ["ev-charging"], "selection": "fixed", "rate": 4, "capAmount": 7000, "capPeriod": "year"},
+    {"categories": ["dining"], "selection": "fixed", "rate": 3},
+    {"categories": ["travel"], "selection": "fixed", "rate": 3},
+    {"categories": [], "merchants": ["Costco"], "selection": "fixed", "rate": 2},
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 1},
+    {"categories": ["gas"], "merchants": ["Costco"], "selection": "fixed", "rate": 5, "capAmount": 7000, "capPeriod": "year", "requires": []}
+  ],
+  "citi-double-cash": [
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 2},
+    {"categories": ["travel", "hotels", "car-rentals"], "selection": "fixed", "rate": 5, "requires": ["issuer-booking"]}
+  ],
+  "citi-strata-premier": [
+    {"categories": ["travel"], "selection": "fixed", "rate": 10, "requires": ["issuer-booking"], "or": [{"categories": ["hotels"]}]},
+    {"categories": ["airlines"], "selection": "fixed", "rate": 3},
+    {"categories": ["hotels"], "selection": "fixed", "rate": 3, "requires": []},
+    {"categories": ["dining"], "selection": "fixed", "rate": 3},
+    {"categories": ["groceries"], "selection": "fixed", "rate": 3},
+    {"categories": ["gas", "ev-charging"], "selection": "fixed", "rate": 3, "or": [{"categories": ["ev-charging"]}]},
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 1}
   ],
   "discover-discover-it": [
     {"categories": ["everything-else"], "selection": "fixed", "rate": 1},
@@ -25,6 +117,21 @@
   ],
   "goldman-sachs-apple-card": [
     {"categories": [], "selection": "fixed", "rate": 2, "paysWith": "Apple Pay"},
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 1},
+    {"categories": [], "merchants": ["Exxon", "Mobil"], "selection": "fixed", "rate": 3, "paysWith": "Apple Pay", "requires": []},
+    {"categories": [], "merchants": ["Ace Hardware"], "selection": "fixed", "rate": 3, "paysWith": "Apple Pay", "requires": []},
+    {"categories": [], "merchants": ["Nike", "Uber", "Walgreens"], "selection": "fixed", "rate": 3, "paysWith": "Apple Pay", "requires": []},
+    {"categories": [], "merchants": ["Apple"], "selection": "fixed", "rate": 3, "requires": []},
+    {"categories": ["ev-charging"], "merchants": ["ChargePoint"], "selection": "fixed", "rate": 3, "paysWith": "Apple Pay", "requires": []}
+  ],
+  "u-s-bank-cash-plus": [
+    {"categoriesAtLeast": ["utilities", "department-stores", "phone-internet", "entertainment", "fitness"], "selection": "choose", "rate": 5, "picks": 2, "capAmount": 2000, "capPeriod": "quarter"},
+    {"categoriesAtLeast": ["dining", "groceries", "gas"], "selection": "choose", "rate": 2, "picks": 1},
+    {"categories": ["travel"], "selection": "fixed", "rate": 5, "requires": ["issuer-booking"]},
     {"categories": ["everything-else"], "selection": "fixed", "rate": 1}
-  ]
+  ],
+  "wells-fargo-active-cash": [
+    {"categories": ["everything-else"], "selection": "fixed", "rate": 2}
+  ],
+  "wells-fargo-reflect": []
 }

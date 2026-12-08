@@ -17,6 +17,8 @@ pipeline (PIPELINE.md) has read its issuer page and a person has accepted what
 it found.
 """
 
+from __future__ import annotations
+
 import csv
 import json
 import re

@@ -36,6 +36,8 @@ card's page, saved as cache/<id>/calendar.txt, and hashed on its own (`calendarH
 Only the standard library is used, apart from Playwright for pages that need a browser (requirements.txt).
 """
 
+from __future__ import annotations
+
 import argparse
 import difflib
 import gzip
@@ -49,7 +51,7 @@ import urllib.error
 import urllib.request
 import zlib
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -572,6 +574,7 @@ def fetch_page(
 # --- One run ---------------------------------------------------------------------------
 
 CALENDAR_FILE = "calendar.txt"
+READ_DATES_FILE = "read-dates.json"  # in cache/, not committed: {card id: when its page was last asked for here}
 CALENDAR_FIELDS = ("calendarUrl", "calendarHash", "calendarStatus")  # what fetch-state.json holds of a card's calendar page
 
 
@@ -581,6 +584,12 @@ class CardOutcome:
     url: str
     status: str  # new, unchanged, changed, or one of PageResult's non-ok statuses
     detail: str = ""
+    reading_changed: bool | None = None  # for a changed card: whether what the model reads changed, or only the rest of the page
+
+    @property
+    def nothing_to_extract(self) -> bool:
+        """The page changed only where the model doesn't read it (menus, scripts' text)."""
+        return self.status == "changed" and self.reading_changed is False
     calendar_error: str = ""  # why the card's calendar page wasn't read; "" if it was, or the card has none
 
 
@@ -631,6 +640,45 @@ def redirected_up(entry: dict) -> str | None:
     return final if same_site and len(got) < len(wanted) and wanted[: len(got)] == got else None
 
 
+def text_reading_hash(text: str) -> str:
+    """The hash of what a model reads of a page's text (extract.model_text: the lines that state a rate or a condition
+    on one, with the line before and after each). Menus, scripts' text and other page churn leave it as it was."""
+    import extract  # here, not at the top: extract imports this module
+
+    return text_hash(extract.model_text(text))
+
+
+def reading_hash(entry: dict) -> str | None:
+    """What a card's text that a model reads hashes to, for telling whether it needs extracting: its page's reading, joined
+    with its calendar page's hash when it has one (a calendar is read whole). None for a card fetched before readings were kept."""
+    if not entry.get("readingHash"):
+        return None
+    if not entry.get("calendarHash"):
+        return entry["readingHash"]
+    return text_hash(f'{entry["readingHash"]}\n{entry["calendarHash"]}')
+
+
+def read_dates(cache: Path) -> dict[str, str]:
+    """When each card's page was last asked for on this machine, whatever came of it ({card id: ISO time with its UTC
+    offset}). It is kept in cache/, apart from the committed fetch-state.json, so a run that changes nothing leaves that
+    file as it was."""
+    return read_json(cache / READ_DATES_FILE, {})
+
+
+def saved_reading_hash(card_id: str, entry: dict, cache: Path) -> str | None:
+    """A card's reading (reading_hash) as fetch-state.json has it, or else worked out from its saved text when that text
+    is still the page's (its hash is the entry's): for a card fetched before readings were kept."""
+    if entry.get("readingHash"):
+        return reading_hash(entry)
+    saved = cache / card_id / "latest.txt"
+    if not entry.get("hash") or not saved.exists():
+        return None
+    text = saved.read_text(encoding="utf-8")
+    if text_hash(text) != entry["hash"]:
+        return None
+    return reading_hash({**entry, "readingHash": text_reading_hash(text)})
+
+
 def pages_hash(entry: dict) -> str | None:
     """What a card's text hashes to, for telling whether it needs extracting: its page's hash, joined with its calendar
     page's when it has one, so either page changing is the card changing."""
@@ -641,7 +689,7 @@ def pages_hash(entry: dict) -> str | None:
 
 def run(
     cards: list[dict], state: dict, cache: Path, get, throttle: Throttle, today: str, after_each=None,
-    before_each=None, should_stop=None, render=None, full_read: bool = False,
+    before_each=None, should_stop=None, render=None, full_read: bool = False, clock=lambda: datetime.now().astimezone(),
 ) -> RunSummary:
     """Fetch the given cards' pages one at a time, update `state` and `cache` in place, and say what happened.
     `full_read` never asks "has it changed?", so every page is read and its card images noted (`--images`).
@@ -680,6 +728,9 @@ def run(
                     calendars[calendar_url] = fetch_page(calendar_url, get, robots, throttle, {}, accepts_json=True)
                 _record_calendar(card, calendars[calendar_url], outcome, state, cache, today)
         summary.outcomes.extend(outcomes)
+        dates = read_dates(cache)
+        asked_at = clock().isoformat(timespec="seconds")
+        write_json(cache / READ_DATES_FILE, {**dates, **{card["id"]: asked_at for card in sharing}})
         if after_each:
             after_each(outcomes)
     return summary
@@ -694,6 +745,10 @@ def _record(card: dict, url: str, page: PageResult, state: dict, cache: Path, to
     if page.status == "ok":
         new_hash = text_hash(page.text)
         old_hash = entry.get("hash")
+        # A page whose text is the same keeps the reading it has: the lines model_text picks are tuned now and then, and
+        # that must not mark every card Out of date (or rewrite the committed state) while no page changed.
+        new_reading = entry.get("readingHash") if old_hash == new_hash and entry.get("readingHash") else text_reading_hash(page.text)
+        reading_changed = None
         latest = folder / "latest.txt"
         via = "text from the page's embedded data" if page.embedded else ""
         if old_hash is None:
@@ -702,6 +757,7 @@ def _record(card: dict, url: str, page: PageResult, state: dict, cache: Path, to
             status, detail = "unchanged", ""
         else:
             previous_text = latest.read_text(encoding="utf-8") if latest.exists() else ""
+            old_reading = entry.get("readingHash") or (text_reading_hash(previous_text) if previous_text else None)
             if previous_text:
                 (folder / "previous.txt").write_text(previous_text, encoding="utf-8")
                 detail = f"{changed_line_count(previous_text, page.text)} lines changed"
@@ -709,6 +765,9 @@ def _record(card: dict, url: str, page: PageResult, state: dict, cache: Path, to
                 detail = "no earlier copy to compare"
             detail = f"{detail}; {via}" if via else detail
             status = "changed"
+            reading_changed = old_reading != new_reading
+            if not reading_changed:
+                detail = f"{detail}; only outside the rates: nothing to extract"
         folder.mkdir(parents=True, exist_ok=True)
         latest.write_text(page.text, encoding="utf-8")
         # Noted on every full read, a JSON reply's too (with none), so --images doesn't read the page again.
@@ -718,6 +777,7 @@ def _record(card: dict, url: str, page: PageResult, state: dict, cache: Path, to
         state[card_id] = {
             "url": url,
             "hash": new_hash,
+            "readingHash": new_reading,
             "textChars": len(page.text),
             "finalUrl": page.final_url,
             "changedAt": today if status in ("new", "changed") else entry.get("changedAt", today),
@@ -725,7 +785,7 @@ def _record(card: dict, url: str, page: PageResult, state: dict, cache: Path, to
             **({"embedded": True} if page.embedded else {}),
             **{name: entry[name] for name in CALENDAR_FIELDS if name in entry},
         }
-        return CardOutcome(card_id, url, status, detail)
+        return CardOutcome(card_id, url, status, detail, reading_changed=reading_changed)
 
     if page.status == "not-modified":
         # The server says nothing changed, but the saved text is still judged by today's rules: a page saved
@@ -735,7 +795,9 @@ def _record(card: dict, url: str, page: PageResult, state: dict, cache: Path, to
         if len(text) < MIN_TEXT_CHARS or not REWARD_WORDS.search(text):
             state[card_id] = {**entry, "url": url, "lastStatus": "needs-browser"}
             return CardOutcome(card_id, url, "needs-browser", "saved text has no rewards description")
-        state[card_id] = {**entry, "url": url, "lastStatus": "ok"}
+        # A page saved before readings were kept gets its reading from the saved text, so its next change can be told apart.
+        reading = entry.get("readingHash") or text_reading_hash(text)
+        state[card_id] = {**entry, "url": url, "lastStatus": "ok", "readingHash": reading}
         return CardOutcome(card_id, url, "unchanged", "not modified since last fetch")
 
     # Anything else leaves the last good hash alone and records only why this fetch fell short.
@@ -759,15 +821,22 @@ def _record_calendar(card: dict, page: PageResult, outcome: CardOutcome, state: 
         entry.update(calendarHash=text_hash(page.text), changedAt=today)
         if outcome.status == "unchanged":
             outcome.status = "changed"
+        if outcome.status == "changed":
+            outcome.reading_changed = True  # a calendar is read whole: any change to it is one the reading sees
     else:
         outcome.calendar_error = f"{page.status}: {page.error}" if page.error else page.status
         note = f"calendar page: {outcome.calendar_error}"
     outcome.detail = f"{outcome.detail}; {note}" if outcome.detail else note
 
 
+NOTHING_TO_EXTRACT = "changed, nothing to extract"  # the report's group for a page that changed only where the model doesn't read
+
+
 def report(summary: RunSummary, total_cards: int) -> str:
-    order = ["changed", "new", "unchanged", "needs-browser", "refused", "robots", "gone", "failed"]
-    groups = summary.by_status()
+    order = ["changed", NOTHING_TO_EXTRACT, "new", "unchanged", "needs-browser", "refused", "robots", "gone", "failed"]
+    groups: dict[str, list[CardOutcome]] = {}
+    for outcome in summary.outcomes:
+        groups.setdefault(NOTHING_TO_EXTRACT if outcome.nothing_to_extract else outcome.status, []).append(outcome)
     lines = ["# Fetch report", "", f"{len(summary.outcomes)} of {total_cards} cards fetched.", ""]
     lines.append("| Status | Cards |")
     lines.append("|---|---|")
@@ -872,6 +941,9 @@ def main() -> int:
     if not chosen:
         sys.exit("No cards match.")
 
+    import extract  # here, not at the top: extract imports this module
+
+    extract.note_readings(chosen, state, CACHE, extract.CANDIDATES)  # before the pages they were read from can change
     done = 0
 
     def checkpoint(outcomes: list[CardOutcome]) -> None:

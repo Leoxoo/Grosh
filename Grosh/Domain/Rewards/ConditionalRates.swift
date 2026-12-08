@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 /// One rotating quarter a Card's page shows: its Reward categories, its rate and its dates, earned between them. Grosh
-/// counts it as activated: the bank asks the cardholder to, and the page says so.
+/// counts it as activated, though the bank asks the cardholder to; Best Card says it Needs activation.
 nonisolated struct QuarterRate: Identifiable, Hashable, Sendable {
     /// The quarter's first day as the catalog writes it (`yyyy-MM-dd`).
     let start: String
@@ -10,8 +10,6 @@ nonisolated struct QuarterRate: Identifiable, Hashable, Sendable {
     let to: CalendarDay
     let rewards: [RewardCategory]
     let rate: CardRate
-    /// Whether the bank asks the cardholder to activate it.
-    let needsActivation: Bool
     /// Whether the day asked about is between its dates, so it is earned; otherwise it is still to come.
     let isCurrent: Bool
     /// The merchants it also earns at, besides its Reward categories.
@@ -85,8 +83,8 @@ nonisolated struct PurchaseEarning: Identifiable, Hashable, Sendable {
     let effectiveRate: Double
     /// Points or miles per dollar, for a points or miles Card whose every rate here is stated that way.
     let multiplier: Double?
-    /// The rates it is made of and what each adds: the Base rate and each bonus over it when the card's Bonuses add up,
-    /// else the one best rate.
+    /// The rates it is made of and what each adds: the Base rate and each bonus over it when the card's Bonuses add up
+    /// and two or more bonuses cover it, else the one best rate.
     let parts: [EarningPart]
     /// The way of paying its rate is limited to, such as Apple Pay, where Cards are ranked as if paid that way
     /// (``CardRewards/rankedEarning(for:on:own:spending:)``, ADR-0016).
@@ -164,8 +162,8 @@ nonisolated extension CardRewards {
 
     /// What a purchase counting as `reward` earns with the Card on `today`: its Base rate (Everything else) and every
     /// bonus that covers it (a fixed rate, an earned quarter, Your choice, the top-spend category), added up as Base plus
-    /// what each bonus adds over it when the card's Bonuses add up, else the best single one. `nil` for a Card with no
-    /// rate that covers it.
+    /// what each bonus adds over it when the card's Bonuses add up and two or more cover it, else the best single one.
+    /// `nil` for a Card with no rate that covers it.
     func earning(
         for reward: String, on today: CalendarDay, own: [RewardCategory] = [], spending: [String: Int] = [:]
     ) -> PurchaseEarning? {
@@ -217,15 +215,19 @@ nonisolated extension CardRewards {
         (entry?.rules ?? []).contains { $0.selection == "top-spend" && (yourChoices[$0.choiceKey] ?? []).isEmpty }
     }
 
-    /// Base plus what each bonus adds over it, when the card's Bonuses add up; otherwise the best single rate.
+    /// Base plus what each bonus adds over it, when the card's Bonuses add up and two or more bonuses cover the
+    /// purchase; otherwise the best single rate.
     private func combine(
         base: CardRate?, bonuses: [(rate: CardRate, quarter: QuarterRate?)]
     ) -> (effectiveRate: Double, multiplier: Double?, parts: [EarningPart])? {
         guard base != nil || !bonuses.isEmpty else { return nil }
         let baseRate = base?.effectiveRate ?? 0
         var parts = base.map { [EarningPart(rate: $0, adds: baseRate, quarter: nil)] } ?? []
-        if entry?.bonusesStack == true {
-            parts += bonuses.filter { $0.rate.effectiveRate > baseRate }.map {
+        let over = bonuses.filter { $0.rate.effectiveRate > baseRate }
+        // One Bonus alone already states the whole rate (Chase Travel's 5% is 5%, not 1% + 4%), so only two or more
+        // are shown as the Base plus what each adds.
+        if entry?.bonusesStack == true, over.count > 1 {
+            parts += over.map {
                 EarningPart(rate: $0.rate, adds: $0.rate.effectiveRate - baseRate, quarter: $0.quarter)
             }
         } else if let best = bonuses.max(by: { $0.rate.effectiveRate < $1.rate.effectiveRate }),
@@ -247,8 +249,7 @@ nonisolated extension CardRewards {
             let rewards = listed.filter { rule.categories.contains($0.id) }
             return QuarterRate(
                 start: start, from: from, to: to, rewards: rewards,
-                rate: rate(of: rule, on: rewards.first ?? .everythingElse),
-                needsActivation: rule.requires.contains("activation"), isCurrent: from <= today,
+                rate: rate(of: rule, on: rewards.first ?? .everythingElse), isCurrent: from <= today,
                 merchants: rule.merchants
             )
         }.sorted { $0.from < $1.from }

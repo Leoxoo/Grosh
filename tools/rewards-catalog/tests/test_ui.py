@@ -56,10 +56,11 @@ class AppCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        self.paths = ui.Paths(seed=root / "seed.json", state=root / "state.json", cache=root / "cache", manual=root / "manual.json",
+        self.paths = ui.Paths(seed=root / "seed.json", state=root / "state.json", cache=root / "cache",
                               decisions=root / "review-decisions.json", options=root / "card-options.json",
                               catalog=root / "rewards-catalog.json", url_overrides=root / "url-overrides.json",
-                              extra_categories=root / "extra-categories.json", bank_colors=root / "bank-colors.json")
+                              extra_categories=root / "extra-categories.json", bank_colors=root / "bank-colors.json",
+                              expected=root / "expected.json", opencard_ids=root / "opencard-ids.json")
         self.cards = [card("bank-a", "Savor Rewards"), card("bank-b", "Other Card"), card("zed-c", "Zed Card", "Zed")]
         self.paths.seed.write_text(json.dumps({"cards": self.cards}))
         self.state: dict = {}
@@ -101,10 +102,26 @@ class SettingsTests(AppCase):
             self.assertIn(message, payload["error"])
 
     def test_extra_fields_and_suffix_are_used_by_the_client(self):
-        self.app.save_settings({"extraBody": '{"reasoning_effort": "low"}', "promptSuffix": "/no_think", "maxTokens": 4000})
+        self.app.save_settings({"extraBody": '{"top_p": 0.9}', "reasoning": "low", "promptSuffix": "/no_think", "maxTokens": 4000})
         client = self.app.client()
-        self.assertEqual((client.extra_body, client.prompt_suffix, client.max_tokens), ({"reasoning_effort": "low"}, "/no_think", 4000))
+        self.assertEqual((client.extra_body, client.reasoning_effort, client.prompt_suffix, client.max_tokens),
+                         ({"top_p": 0.9}, "low", "/no_think", 4000))
         self.assertEqual(ui.default_settings()["maxTokens"], extract.DEFAULT_MAX_TOKENS)
+
+    def test_reasoning_in_the_extra_fields_becomes_the_reasoning_setting(self):
+        saved = self.app.save_settings({"extraBody": '{"reasoning_effort": "none", "top_p": 0.9}'})
+        self.assertEqual((saved["reasoning"], json.loads(saved["extraBody"])), ("none", {"top_p": 0.9}))
+        saved = self.app.save_settings({"reasoning": "", "extraBody": '{"reasoning_effort": "high"}'})
+        self.assertEqual((saved["reasoning"], saved["extraBody"]), ("high", ""))
+        kept = self.app.save_settings({"reasoning": "", "extraBody": '{"reasoning_effort": "xhigh"}'})  # one the choice doesn't know
+        self.assertEqual((kept["reasoning"], kept["extraBody"]), ("", '{"reasoning_effort": "xhigh"}'))
+
+    def test_reasoning_is_chosen_once(self):
+        for bad, message in (({"reasoning": "lots"}, "reasoning must be one of"),
+                             ({"reasoning": "low", "extraBody": '{"reasoning_effort": "high"}'}, "take reasoning_effort out")):
+            status, payload = self.app.handle("POST", "/api/settings", {}, bad)
+            self.assertEqual(status, 400, bad)
+            self.assertIn(message, payload["error"])
 
     def test_the_api_key_is_kept_private(self):
         public = self.app.save_settings({"apiKey": "secret-token-123"})
@@ -220,7 +237,7 @@ class OverviewTests(AppCase):
         self.assertEqual((rows["bank-a"]["fetch"]["hasPage"], rows["bank-a"]["pending"], rows["bank-a"]["extract"]), (True, True, None))
         self.assertEqual((rows["bank-b"]["fetch"]["status"], rows["bank-b"]["pending"]), ("never", False))
 
-    def test_a_card_is_pending_until_extracted_with_the_chosen_model(self):
+    def test_a_card_is_pending_until_extracted_and_a_new_model_does_not_make_it_pending_again(self):
         self.give_page("bank-a")
         self.app.save_settings({"model": "good-model"})
         self.app.start_job({"kind": "extract", "which": "pending"})
@@ -229,7 +246,7 @@ class OverviewTests(AppCase):
         self.assertEqual((row["pending"], row["extract"]["status"], row["extract"]["rules"]), (False, "ok", 1))
         self.app.save_settings({"model": "other-model"})
         row = next(r for r in self.app.overview()["cards"] if r["id"] == "bank-a")
-        self.assertTrue(row["pending"])  # same page, different model
+        self.assertFalse(row["pending"])  # same page, different model: redoing it is a person's choice
 
     def test_a_changed_calendar_page_makes_a_card_pending_again(self):
         self.give_page("bank-a")
@@ -250,13 +267,29 @@ class OverviewTests(AppCase):
         row = next(r for r in self.app.overview()["cards"] if r["id"] == "bank-a")
         self.assertFalse(row["pending"])  # the job picked it up too
 
-    def test_hand_entered_cards_are_never_pending_and_the_summary_counts(self):
+    def test_a_failed_extraction_needs_extracting_but_is_not_out_of_date(self):
         self.give_page("bank-a")
-        self.paths.manual.write_text(json.dumps({"bank-a": {"rules": []}}))
+        self.app.save_settings({"model": "good-model"})
+        self.use(replies=["not json"])
+        self.app.start_job({"kind": "extract", "which": "pending"})
+        self.wait()
         overview = self.app.overview()
         row = next(r for r in overview["cards"] if r["id"] == "bank-a")
-        self.assertEqual((row["handEntered"], row["pending"]), (True, False))
-        self.assertEqual((overview["summary"]["cards"], overview["summary"]["fetched"], overview["summary"]["pending"]), (3, 1, 0))
+        self.assertEqual((row["pending"], row["outOfDate"], overview["summary"]["outOfDate"]), (True, False, 0))
+        self.give_page("bank-a", PAGE_TEXT.replace("3%", "4%"))
+        self.use()
+        self.app.start_job({"kind": "extract", "which": "pending"})
+        self.wait()
+        self.give_page("bank-a", PAGE_TEXT)  # its rates changed back since it was read
+        row = next(r for r in self.app.overview()["cards"] if r["id"] == "bank-a")
+        self.assertEqual((row["pending"], row["outOfDate"]), (True, True))
+
+    def test_a_card_with_a_page_and_no_candidate_is_pending_and_the_summary_counts(self):
+        self.give_page("bank-a")
+        overview = self.app.overview()
+        row = next(r for r in overview["cards"] if r["id"] == "bank-a")
+        self.assertTrue(row["pending"])
+        self.assertEqual((overview["summary"]["cards"], overview["summary"]["fetched"], overview["summary"]["pending"]), (3, 1, 1))
 
 
     def test_a_card_waiting_on_a_decision_says_what_is_needed(self):
@@ -416,15 +449,6 @@ class JobTests(AppCase):
         self.assertEqual((done["state"], done["counts"]), ("done", {"failed": 1}))
         self.assertTrue(any(line["level"] == "error" and "not json" in line["text"] for line in done["log"]))
 
-    def test_hand_entered_cards_need_no_model(self):
-        self.give_page("bank-a")
-        rule = dict(RULE, quote="Earn unlimited 3% cash back on dining")
-        self.paths.manual.write_text(json.dumps({"bank-a": {"rules": [rule]}}))
-        self.app.save_settings({"model": "not-loaded"})  # LM Studio wouldn't have it, and it isn't needed
-        self.app.start_job({"kind": "extract", "which": "ids", "ids": ["bank-a"]})
-        done = self.wait()
-        self.assertEqual((done["state"], done["counts"]), ("done", {"manual": 1}))
-
     def test_fetch_runs_and_saves_state_after_each_page(self):
         body = "<html><body>" + "".join(f"<p>Earn {n}% back on category {n} every month.</p>" for n in range(1, 30)) + "</body></html>"
 
@@ -438,6 +462,47 @@ class JobTests(AppCase):
         done = self.wait()
         self.assertEqual((done["state"], done["done"], done["counts"]), ("done", 3, {"new": 3}))
         self.assertEqual(len(json.loads(self.paths.state.read_text())), 3)
+
+    def test_check_for_changes_reads_every_page_and_opencard_and_extracts_nothing(self):
+        body = "<html><body>" + "".join(f"<p>Earn {n}% back on category {n} every month.</p>" for n in range(1, 30)) + "</body></html>"
+        record = {"card_id": "their-savor", "name": "Bank Savor Rewards Card", "issuer": "Bank", "last_updated": "2026-12-05"}
+        answers = {"https://opencardai.com/robots.txt": "User-agent: *\nAllow: /\n",
+                   "https://opencardai.com/sitemap.xml": "<url><loc>https://opencardai.com/en/cards/their-savor</loc><lastmod>2026-12-05</lastmod></url>",
+                   "https://opencardai.com/api/public/cards/their-savor": json.dumps({"card": record})}
+
+        def get(url, headers):
+            if url in answers:
+                return fetch.Response(200, {}, answers[url].encode(), url)
+            if url.endswith("/robots.txt"):
+                return fetch.Response(404, {}, b"", url)
+            return fetch.Response(200, {"content-type": "text/html"}, body.encode(), url)
+
+        self.app.http_get = get
+        self.app.start_job({"kind": "check", "which": "all"})
+        done = self.wait()
+        self.assertEqual((done["state"], done["counts"]), ("done", {"new": 3, "updated": 1}))
+        self.assertEqual(len(json.loads(self.paths.state.read_text())), 3)
+        self.assertTrue((self.paths.opencard / "their-savor.json").exists())
+        self.assertFalse(self.paths.candidates.exists())  # nothing extracted: that is a person's choice
+        text = "\n".join(line["text"] for line in done["log"])
+        self.assertIn("3 card(s) not extracted yet, 0 out of date", text)
+        # OpenCard is read first, so what it updated since our last read is said before our pages clear it
+        self.assertIn("OpenCard had updated 1 card(s) since we last read our page: Savor Rewards (new)", text)
+        self.assertLess(text.index("OpenCard: 1 updated"), text.index("Savor Rewards"))
+
+    def test_check_for_changes_goes_on_when_opencard_breaks_off(self):
+        import http.client
+
+        def get(url, headers):
+            if "opencardai.com" in url:
+                raise http.client.IncompleteRead(b"")
+            return fetch.Response(404, {}, b"", url)
+
+        self.app.http_get = get
+        self.app.start_job({"kind": "check", "which": "all"})
+        done = self.wait()
+        self.assertEqual(done["state"], "done")
+        self.assertTrue(any(line["level"] == "warn" and "OpenCard not read" in line["text"] for line in done["log"]))
 
     def test_fetch_can_be_stopped(self):
         def get(url, headers):
@@ -981,7 +1046,7 @@ class ReviewTests(AppCase):
 
     def test_the_saved_rejections_can_be_checked_again_without_the_model(self):
         self.give_page("bank-a")
-        candidate = extract.manual_candidate(self.cards[0], {"rules": []}, None, None)
+        candidate = extract._empty_candidate(self.cards[0], "m", None, None, "no-rules")
         candidate["rejected"] = [{"rule": {**RULE, "quote": "Earn unlimited 3% cash back on dining services."}, "reason": "old"}]  # not on the page
         fetch.write_json(self.paths.candidates / "bank-a.json", candidate)
         self.assertEqual(self.app.recheck_card("bank-a"), {"gained": 0, "rejected": 1})
@@ -1100,6 +1165,20 @@ class ServerTests(AppCase):
         self.assertEqual(self.ask(base + "/api/job/stop", "POST", {"X-Requested-With": "rewards-ui"}, {})[0], 409)
         self.assertEqual(self.ask(base + "/api/overview", headers={"Host": "evil.example"})[0], 403)
 
+    def test_a_server_older_than_its_code_says_to_restart_it(self):
+        base = self.serve()
+        self.assertIsNone(self.app.handle("GET", "/api/overview", {}, {})[1]["restart"])
+        self.assertEqual(self.app.handle("GET", "/api/nothing", {}, {}), (404, {"error": "Not found"}))
+        served = self.ask(base + "/")[1]
+        with mock.patch.object(ui, "code_stamp", return_value=self.app.code_at_start + 60):  # the code was edited, or pulled
+            self.assertEqual(self.app.handle("GET", "/api/overview", {}, {})[1]["restart"], ui.RESTART)
+            self.paths.expected.write_text("{}", encoding="utf-8")
+            self.assertEqual(self.app.handle("GET", "/api/bench", {}, {})[1]["restart"], ui.RESTART)
+            status, payload = self.app.handle("POST", "/api/something-new", {}, {})
+            self.assertEqual((status, payload["error"]), (404, f"Not found. {ui.RESTART}"))
+            with mock.patch.object(ui.PAGE.__class__, "read_bytes", return_value=b"a newer page"):
+                self.assertEqual(self.ask(base + "/")[1], served)  # the page the server started with, which matches its API
+
     def test_host_names(self):
         self.assertEqual([ui.host_name(h) for h in ("localhost:8765", "127.0.0.1", "[::1]:8765", "evil.com:80")],
                          ["localhost", "127.0.0.1", "[::1]", "evil.com"])
@@ -1110,5 +1189,198 @@ class ServerTests(AppCase):
         self.assertNotIn("document.write", page)
 
 
+class BenchTests(AppCase):
+    """The Benchmark tab: runs go to folders of their own and are scored against expected.json."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.paths.expected.write_text(json.dumps({
+            "bank-a": [{"categories": ["dining"], "selection": "fixed", "rate": 3},
+                       {"categories": ["everything-else"], "selection": "fixed", "rate": 1}],
+            "bank-b": [{"categories": ["dining"], "selection": "fixed", "rate": 2}],
+        }))
+        self.give_page("bank-a")
+
+    def test_a_run_has_its_own_folder_and_leaves_the_saved_results_alone(self):
+        self.app.save_settings({"apiKey": "secret-key"})
+        job = self.app.start_bench({"model": "other-model", "chunkChars": 2000, "followUps": False, "label": "try other"})
+        self.assertEqual(self.wait()["state"], "done")
+        folder = self.paths.bench_runs / job["run"]
+        self.assertTrue((folder / "bank-a.json").exists())
+        self.assertFalse((self.paths.candidates / "bank-a.json").exists())
+        meta = json.loads((folder / "run.json").read_text())
+        self.assertEqual((meta["state"], meta["model"], meta["label"], meta["skipped"]), ("done", "other-model", "try other", ["bank-b"]))
+        self.assertEqual((meta["settings"]["chunkChars"], meta["settings"]["followUps"]), (2000, False))
+        self.assertNotIn("secret-key", (folder / "run.json").read_text())
+        self.assertEqual(self.app.lm_urlopen.asked[0]["model"], "other-model")
+        self.assertEqual(self.app.settings()["model"], ui.default_settings()["model"])  # the run's settings aren't saved
+
+        saved, run = self.app.bench_overview()["runs"]
+        self.assertEqual(saved["id"], ui.SAVED_RUN)
+        self.assertEqual(saved["score"]["totals"]["cards"], 0)
+        self.assertEqual((run["id"], run["score"]["totals"]["found"], run["score"]["totals"]["expected"]), (job["run"], 1, 2))
+        self.assertIn("Score: recall 0.5", "\n".join(line["text"] for line in self.app.job.snapshot()["log"]))
+
+        detail = self.app.bench_card(job["run"], "bank-a")
+        self.assertEqual([e["found"] for e in detail["expected"]], [True, False])
+        self.assertEqual([r["right"] for r in detail["rules"]], [True])
+
+    def test_a_run_can_start_from_a_profile(self):
+        self.app.save_settings({"model": "other-model"})
+        self.app.change_profile({"action": "save", "name": "other"})
+        self.app.save_settings({"model": "good-model"})
+        job = self.app.start_bench({"profile": "other"})
+        self.wait()
+        self.assertEqual(self.app.lm_urlopen.asked[0]["model"], "other-model")
+        self.assertEqual([s["name"] for s in self.app.bench_overview()["sources"]], ["", "other"])
+        self.assertEqual(json.loads((self.paths.bench_runs / job["run"] / "run.json").read_text())["profile"], "other")
+
+    def test_refuses_what_it_cant_run(self):
+        for body, words in [({"ids": ["zed-c"]}, "Only benchmark cards"), ({"ids": ["bank-b"]}, "saved page"),
+                            ({"profile": "nope"}, "No profile"), ({"followUps": "yes"}, "true or false"),
+                            ({"chunkChars": 5}, "chunkChars")]:
+            status, reply = self.app.handle("POST", "/api/bench", {}, body)
+            self.assertEqual(status in (400, 404), True, body)
+            self.assertIn(words, reply["error"])
+
+    def test_a_run_can_be_deleted_but_not_the_saved_results(self):
+        job = self.app.start_bench({})
+        self.wait()
+        self.assertEqual(self.app.handle("POST", f"/api/bench/{ui.SAVED_RUN}/delete", {}, {})[0], 400)
+        self.assertEqual(self.app.handle("POST", f"/api/bench/{job['run']}/delete", {}, {})[0], 200)
+        self.assertEqual(len(self.app.bench_overview()["runs"]), 1)
+        self.assertEqual(self.app.handle("GET", "/api/bench/../x", {}, {})[0], 404)
+
+    def edit(self, **body) -> tuple[int, dict]:
+        return self.app.handle("POST", "/api/bench/expected", {}, {"card": "bank-a", **body})
+
+    def expected(self) -> list:
+        return json.loads(self.paths.expected.read_text())["bank-a"]
+
+    def test_expected_rules_can_be_added_changed_made_optional_and_removed(self):
+        dining = {"categories": ["dining"], "selection": "fixed", "rate": 3}
+        status, _ = self.edit(action="add", rule={"categories": ["gas"], "selection": "fixed", "rate": 2, "capAmount": 6000, "capPeriod": "year"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.expected()[2]["capAmount"], 6000)
+        self.assertEqual(self.edit(action="update", index=0, was=dining, rule={**dining, "rate": 4})[0], 200)
+        self.assertEqual(self.expected()[0]["rate"], 4)
+        self.assertEqual(self.edit(action="update", index=0, was=dining, rule=dining)[0], 409)  # it says 4 now
+        self.edit(action="optional", index=1, optional=True)
+        self.assertTrue(self.expected()[1]["optional"])
+        self.edit(action="optional", index=1, optional=False)
+        self.assertNotIn("optional", self.expected()[1])
+        self.edit(action="remove", index=2)
+        self.assertEqual(len(self.expected()), 2)
+        text = self.paths.expected.read_text()
+        self.assertIn('\n    {"categories": ["dining"], "selection": "fixed", "rate": 4},\n', text)  # one rule a line
+
+    def test_a_models_rule_can_become_expected_or_another_reading(self):
+        found = {"categories": ["hotels"], "selection": "fixed", "rate": 3, "requires": [], "merchants": [], "capAmount": None}
+        self.assertEqual(self.edit(action="reading", index=0, rule=found)[0], 200)
+        self.assertEqual(self.expected()[0]["or"], [{"categories": ["hotels"]}])
+        self.assertEqual(self.edit(action="reading", index=0, rule=found)[0], 400)  # it matches already
+        self.assertEqual(self.edit(action="update", index=0, rule={"categories": ["dining"], "selection": "fixed", "rate": 3.5})[0], 200)
+        self.assertEqual(self.expected()[0]["or"], [{"categories": ["hotels"]}])  # the form keeps the other readings
+        self.edit(action="remove-reading", index=0, reading=0)
+        self.assertNotIn("or", self.expected()[0])
+        self.assertEqual(self.edit(action="expect", rule={**found, "categories": ["travel"]})[0], 200)
+        self.assertEqual(self.expected()[2], {"categories": ["travel"], "selection": "fixed", "rate": 3, "requires": []})
+        self.assertEqual(self.edit(action="expect", rule={**found, "categories": ["travel"]})[0], 400)
+
+    def test_a_bad_expected_rule_saves_nothing(self):
+        before = self.paths.expected.read_text()
+        for rule, words in [({"categories": ["pets"], "selection": "fixed", "rate": 3}, "catalog categories"),
+                            ({"categories": ["dining"], "selection": "fixed", "rate": 0}, "rate"),
+                            ({"categories": ["dining"], "selection": "fixed", "rate": 3, "capPeriod": "week"}, "capPeriod"),
+                            ({"categories": ["dining"], "selection": "fixed", "rate": 3, "quote": "x"}, "unknown"),
+                            ({"selection": "fixed", "rate": 3}, "one of the two")]:
+            status, reply = self.edit(action="add", rule=rule)
+            self.assertEqual(status, 400, rule)
+            self.assertIn(words, reply["error"])
+        self.assertEqual(self.edit(card="zed-c", action="add", rule={})[0], 404)
+        self.assertEqual(self.paths.expected.read_text(), before)
+
+    def test_a_run_whose_server_stopped_shows_as_interrupted(self):
+        folder = self.paths.bench_runs / "2026-12-01T10-00-00-m"
+        fetch.write_json(folder / "run.json", {"id": folder.name, "state": "running", "startedAt": "2026-12-01T10:00:00", "model": "m"})
+        self.assertEqual(self.app.bench_overview()["runs"][1]["state"], "interrupted")
+
+
 if __name__ == "__main__":
     unittest.main()
+
+class OpenCardTests(AppCase):
+    """OpenCard's rates beside ours: in the catalog, the card's view and the benchmark."""
+
+    RECORD = {"card_id": "their-savor", "name": "Bank Savor Rewards Card", "issuer": "Bank", "url": "https://opencardai.com/en/cards/their-savor",
+              "last_verified": "2026-11-23", "earning_rates": [{"category": "Dining", "rate": 3, "notes": None},
+                                                               {"category": "Other", "rate": 1, "notes": "All other purchases"}]}
+
+    def setUp(self) -> None:
+        super().setUp()
+        folder = self.paths.opencard
+        folder.mkdir(parents=True)
+        (folder / "their-savor.json").write_text(json.dumps(self.RECORD))
+        (folder / "index.json").write_text(json.dumps({"fetchedAt": "2026-12-07T10:00:00", "ids": ["their-savor"]}))
+        self.paths.expected.write_text(json.dumps({"bank-a": [{"categories": ["dining"], "selection": "fixed", "rate": 3},
+                                                              {"categories": ["everything-else"], "selection": "fixed", "rate": 1}]}))
+        self.give_page("bank-a")
+        self.app.save_settings({"model": "good-model"})
+        self.app.start_job({"kind": "extract", "which": "all"})
+        self.assertEqual(self.wait()["state"], "done")  # the model's one rule: 3% on dining
+
+    def test_the_catalog_and_the_card_say_where_opencard_differs(self):
+        overview = self.app.overview()
+        row = next(c for c in overview["cards"] if c["id"] == "bank-a")
+        self.assertEqual(row["opencard"], {"differs": 1, "rates": 2})  # we have no base rate
+        self.assertEqual((overview["summary"]["opencardDiffers"], overview["opencard"]["matched"]), (1, 1))
+        self.assertIsNone(next(c for c in overview["cards"] if c["id"] == "bank-b")["opencard"])
+        beside = self.app.card_detail("bank-a")["opencard"]
+        self.assertEqual([(r["category"], r["agrees"]) for r in beside["rows"]], [("Dining", True), ("Other", False)])
+        self.assertEqual((beside["url"], beside["onlyOurs"]), (self.RECORD["url"], []))
+
+    def test_a_card_opencard_updated_after_we_last_read_its_page_says_so(self):
+        (self.paths.opencard / "their-savor.json").write_text(json.dumps({**self.RECORD, "last_updated": "2026-12-05T09:00:00.000Z"}))
+        dates = self.paths.cache / fetch.READ_DATES_FILE
+
+        def updated() -> tuple:
+            overview = self.app.overview()
+            rows = {c["id"]: c["opencardUpdated"] for c in overview["cards"]}
+            return rows["bank-a"], rows["bank-b"], overview["summary"]["opencardUpdated"]
+
+        self.assertEqual(updated(), ("2026-12-05", None, 1))  # never read here: a reason to read it
+        dates.write_text(json.dumps({"bank-a": "2026-12-05T08:00:00+00:00"}))
+        self.assertEqual(updated(), ("2026-12-05", None, 1))
+        dates.write_text(json.dumps({"bank-a": "2026-12-05T04:00:00-06:00"}))  # 10:00 UTC: after their update
+        self.assertEqual(updated(), (None, None, 0))
+
+    def test_a_rule_a_person_rejected_isnt_ours(self):
+        key = self.app.card_detail("bank-a")["review"]["rules"][0]["key"]
+        self.app.decide({"cardId": "bank-a", "key": key, "decision": "reject"})
+        self.assertEqual(self.app.overview()["cards"][0]["opencard"]["differs"], 2)
+
+    def test_the_benchmark_scores_it_as_a_reference_that_cant_be_deleted(self):
+        runs = self.app.bench_overview()["runs"]
+        reference = next(r for r in runs if r["id"] == ui.OPENCARD_RUN)
+        self.assertTrue(reference["reference"])
+        self.assertEqual((reference["score"]["totals"]["found"], reference["score"]["totals"]["expected"]), (2, 2))
+        detail = self.app.bench_card(ui.OPENCARD_RUN, "bank-a")
+        self.assertEqual([r["right"] for r in detail["rules"]], [True, True])
+        self.assertEqual(self.app.handle("POST", f"/api/bench/{ui.OPENCARD_RUN}/delete", {}, {})[0], 400)
+
+    def test_a_pair_set_by_hand(self):
+        self.paths.opencard_ids.write_text(json.dumps({"bank-a": None, "bank-b": "their-savor"}))
+        overview = self.app.overview()
+        self.assertEqual([c["id"] for c in overview["cards"] if c["opencard"] is not None], [])  # bank-b has no rules yet
+        self.assertIsNone(self.app.card_detail("bank-a")["opencard"])
+        self.assertEqual(self.app.card_detail("bank-b")["opencard"]["id"], "their-savor")
+
+    def test_a_job_fetches_their_records(self):
+        answers = {"https://opencardai.com/robots.txt": "User-agent: *\nAllow: /\n",
+                   "https://opencardai.com/sitemap.xml": "<loc>https://opencardai.com/en/cards/their-savor</loc>",
+                   "https://opencardai.com/api/public/cards/their-savor": json.dumps({"card": {**self.RECORD, "name": "Renamed"}})}
+        self.app.http_get = lambda url, headers: fetch.Response(200, {}, answers[url].encode(), url)
+        self.app.start_job({"kind": "opencard", "which": "all", "force": True})
+        job = self.wait()
+        self.assertEqual((job["state"], job["counts"]), ("done", {"fetched": 1}))
+        self.assertEqual(json.loads((self.paths.opencard / "their-savor.json").read_text())["name"], "Renamed")

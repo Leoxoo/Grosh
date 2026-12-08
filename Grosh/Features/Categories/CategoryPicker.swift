@@ -173,7 +173,11 @@ private struct CategoryChoiceList: View {
                 ContentUnavailableView.search(text: query.trimmingCharacters(in: .whitespacesAndNewlines))
             }
         }
-        .searchable(text: $query, prompt: Strings.Categories.searchCategories)
+        // Under the title rather than where SwiftUI puts it by default: there, on iOS 27, focusing it inside the Add
+        // Transaction sheet logs "glassEffect() tried to update multiple times per frame" as its glass changes.
+        .searchable(
+            text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Strings.Categories.searchCategories
+        )
         .navigationTitle(title)
         .sheet(item: $adding, onDismiss: finishAdding) { adding in
             CategoryEditor(mode: .add(adding.type)) { category in

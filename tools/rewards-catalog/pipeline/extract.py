@@ -24,15 +24,15 @@ that describes several cards, a rule whose quote names another card, sits only u
 another card's heading, or states its rate in the unit the page doesn't use for this card's
 rates, is rejected too (CardPage).
 
-Rules for cards whose pages hide them (or that need a person's judgment) are entered by
-hand in manual-rules.json, in the same shape, and go through the same checks. A hand-entered
-rule whose quote is on the cached page is marked verified "page"; otherwise "manual".
+Every card's rules are read by the model from its page: none are typed in by hand.
 
-Re-running skips a model-read card whose page, model and prompt are unchanged.
+Re-running skips a card whose page, model and prompt are unchanged.
 
 Afterwards it reads the colors of the cards it chose that have no accepted color (colors.py), as the review page's
 Extract does.
 """
+
+from __future__ import annotations
 
 import argparse
 import bisect
@@ -54,8 +54,7 @@ import quarters  # noqa: E402
 
 CANDIDATES = fetch.CACHE / "candidates"
 SAVED_SETTINGS = fetch.CACHE / "ui-settings.json"
-MANUAL_RULES = fetch.INPUTS / "manual-rules.json"
-PROMPT_VERSION = "11"
+PROMPT_VERSION = "12"
 DEFAULT_URL = "http://localhost:1234/v1"
 DEFAULT_MODEL = "k2-horizon-7b-uno-uncensored"
 # A reasoning model "thinks" before it answers and can spend a small reply limit on that alone (the first
@@ -242,10 +241,17 @@ RULE_SCHEMA = {
         "quote": {"type": "string"},
         "conditions": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["categories", "selection", "picks", "hasOtherChoices", "rate", "unit", "capAmount", "capPeriod",
-                 "requires", "paysWith", "merchants", "validFrom", "validTo", "firstMonths", "tier", "quote", "conditions"],
+    # Only what every rule says is required. The model leaves out a field that would be null, false or empty, and
+    # with_defaults fills it in: a local model writes about 40 tokens a second, and the nulls were half of every rule.
+    "required": ["categories", "selection", "rate", "quote"],
     "additionalProperties": False,
 }
+# Every field of a proposal, with what a field the model left out stands for. `unit` has none: it is read from the quote.
+RULE_DEFAULTS = {
+    "picks": None, "hasOtherChoices": False, "capAmount": None, "capPeriod": None, "requires": [], "paysWith": None,
+    "merchants": [], "validFrom": None, "validTo": None, "firstMonths": None, "tier": None, "conditions": [],
+}
+RULE_FIELDS = tuple(RULE_SCHEMA["properties"])
 
 # Categories a person added on the review page (`add_category`), kept in data/extra-categories.json and listed before Everything
 # else. They are in the same dicts as the built-in ones, which are rebuilt in place when one is added, so everything reading
@@ -306,7 +312,7 @@ SCHEMA = {
         "cardConditions": {"type": "array", "items": {"type": "string"}},
         "rules": {"type": "array", "items": RULE_SCHEMA},
     },
-    "required": ["cardConditions", "rules"],
+    "required": ["rules"],
     "additionalProperties": False,
 }
 
@@ -566,7 +572,7 @@ def validate_rule(rule, page_norm: str | None = None, rows: dict[str, str] | Non
     """Why a proposed rule can't be kept, or None if every check holds. Nothing here trusts the model.
 
     With `page_norm` (the normalized page text) the quote and conditions must be on that page. Without
-    it, only the checks that don't need the page run: used for hand-entered rules. `rows` (tier_rows of the
+    it, only the checks that don't need the page run: used for a rule a person adds at review with no saved page. `rows` (tier_rows of the
     page) tells a rate in a tier table's boost row from the base rate. `vouched` is a person saying the rule is right
     although the checks don't back it: only the rule's shape is checked (it can be stored and published), not whether
     the quote says what the rule says."""
@@ -875,42 +881,45 @@ SYSTEM_PROMPT = "You extract credit card reward rules from web page text. Reply 
 
 
 def build_messages(card: dict, chunk: str) -> list[dict]:
-    """The prompt for one chunk of one card's page. Everything that is the same for every card comes first
-    and the card and its page text come last, so a server that caches the start of a prompt (most can)
-    reads the long instructions once instead of on every request."""
+    """The prompt for one chunk of one card's page. Everything that is the same for every card is the system message,
+    and the card and its page text are the user's, so a server that caches the start of a prompt reads the long
+    instructions once instead of on every request. LM Studio keeps its cache at message ends: with the instructions and
+    the card in one message, `qwen/qwen4-35b-a3b` read all ~1,400 instruction tokens again on every call (about 3.5 of the
+    5 seconds it took to read a 2,000-token prompt); as the system message they are read once."""
     categories = "\n".join(f"  - {name}: {CATEGORY_HELP[name]}" for name in CATEGORIES)
     unit = {"cashback": "cash back percent", "points": "points per dollar", "miles": "miles per dollar"}[card["rewardKind"]]
-    user = f"""Find the rates a credit card earns on purchases, in the text at the end.
+    instructions = f"""Find the rates a credit card earns on purchases, in the text the user gives.
 
 Rules:
-- Only rates for the card named at the end. The text may also describe other cards; ignore their rates.
+- Only rates for the card the user names. The text may also describe other cards; ignore their rates.
 - One entry per rate. categories must come from this list:
 {categories}
   Skip a rate that fits none of these, unless it is for a way of paying or named merchants (see paysWith and merchants).
-- selection: "fixed" when the rate always applies to one category (list exactly that one), or to a way of paying or named merchants. "choose" when the cardholder picks which categories earn the rate. "top-spend" when the card applies the rate by itself to the eligible category where the cardholder spends the most. For "choose" and "top-spend", list every eligible category that is in the list above, set picks to how many categories earn the rate (1 for "your top category"), and set hasOtherChoices to true if the text also lists eligible categories that are not in the list above. For "fixed", picks is null and hasOtherChoices is false.
-- "rotating" when the issuer changes the bonus categories every quarter or month (such as "5% in bonus categories that change each quarter"): leave categories as [] unless the text names them for a stated period, set picks to null and hasOtherChoices to false, and include requires ["activation"] if the text says to activate.
+- selection: "fixed" when the rate always applies to one category (list exactly that one), or to a way of paying or named merchants. "choose" when the cardholder picks which categories earn the rate. "top-spend" when the card applies the rate by itself to the eligible category where the cardholder spends the most. For "choose" and "top-spend", list every eligible category that is in the list above, set picks to how many categories earn the rate (1 for "your top category"), and set hasOtherChoices to true if the text also lists eligible categories that are not in the list above. For "fixed", leave out picks and hasOtherChoices.
+- "rotating" when the issuer changes the bonus categories every quarter or month (such as "5% in bonus categories that change each quarter"): leave categories as [] unless the text names them for a stated period, leave out picks and hasOtherChoices, and include requires ["activation"] if the text says to activate.
 - rate: the number alone (3 for "3%" and for "3X points").
-- unit: "percent" for cash back percent, "per-dollar" for points or miles per dollar.
+- unit: "percent" when the quote gives the rate as a percent, "per-dollar" when it gives points, miles or X per dollar.
 - quote: copy the exact words of one sentence or phrase from the text that states the rate. Do not change, shorten or join them.
-- capAmount and capPeriod: only if that same sentence limits how much spending earns the rate (for "up to $6,000 per year": 6000 and "year"; the period is month, quarter, year, or cycle for a billing cycle). Otherwise null for both.
-- requires: only what the text says the rate needs. "activation" (must activate or enroll), "issuer-booking" (must book through the issuer's travel site or portal), "{TIER_BOOST}" (a higher rate only for members of a banking relationship program, such as Bank of America Preferred Rewards: "earn up to 75% more", "as a Platinum Honors member"). Otherwise [].
-- paysWith: the wallet, app or payment service the purchase must be paid with, written as the text writes it ("Apple Pay", "PayPal", "Venmo"). Leave categories as [] if the rate is for any purchase paid that way, even when the text says online purchases. Otherwise null. Paying with this card itself doesn't count.
-- merchants: the stores or brands the rate applies only at, written as the text writes them ("Amazon", "Costco", "Whole Foods Market"). Leave categories as [] unless the rate also covers a whole category. Otherwise []. Booking through the issuer's own travel site is requires "issuer-booking", not a merchant.
-- tier: for a "{TIER_BOOST}" rate, the tier the text gives it: "gold", "platinum", "platinum-honors" or "diamond-honors". Otherwise null. A boosted rate is its own entry; the rate every cardholder earns is a separate entry without it.
-- validFrom and validTo: for a rate that applies only in a stated period, its first and last day as YYYY-MM-DD, and only when the text names the months and the year (October through December 2026 is 2026-10-01 and 2026-12-31). Otherwise null.
-- firstMonths: only if the text says the rate applies just during an introductory period after the account is opened ("first year", "first 6 months"): the length in months (12 for "first year"). Otherwise null.
-- conditions: copy, word for word, each sentence in the text that excludes or restricts this one rate: excluded stores, a minimum, who qualifies. These are often in footnotes, which repeat the rate with its exclusions. Never paraphrase. Use [] if there are none.
-- cardConditions (at the top level, not in a rule): copy, word for word, each sentence that limits several of this card's rates at once, such as how stores get categorized or limits on digital wallets. Do not repeat them in a rule's conditions. Use [] if there are none.
+- capAmount and capPeriod: only if that same sentence limits how much spending earns the rate (for "up to $6,000 per year": 6000 and "year"; the period is month, quarter, year, or cycle for a billing cycle). Otherwise leave both out.
+- requires: only what the text says the rate needs. "activation" (must activate or enroll), "issuer-booking" (must book through the issuer's travel site or portal), "{TIER_BOOST}" (a higher rate only for members of a banking relationship program, such as Bank of America Preferred Rewards: "earn up to 75% more", "as a Platinum Honors member"). Otherwise leave it out.
+- paysWith: the wallet, app or payment service the purchase must be paid with, written as the text writes it ("Apple Pay", "PayPal", "Venmo"). Leave categories as [] if the rate is for any purchase paid that way, even when the text says online purchases. Otherwise leave it out. Paying with this card itself doesn't count.
+- merchants: the stores or brands the rate applies only at, written as the text writes them ("Amazon", "Costco", "Whole Foods Market"). Leave categories as [] unless the rate also covers a whole category. Otherwise leave it out. Booking through the issuer's own travel site is requires "issuer-booking", not a merchant.
+- tier: for a "{TIER_BOOST}" rate, the tier the text gives it: "gold", "platinum", "platinum-honors" or "diamond-honors". Otherwise leave it out. A boosted rate is its own entry; the rate every cardholder earns is a separate entry without it.
+- validFrom and validTo: for a rate that applies only in a stated period, its first and last day as YYYY-MM-DD, and only when the text names the months and the year (October through December 2026 is 2026-10-01 and 2026-12-31). Otherwise leave them out.
+- firstMonths: only if the text says the rate applies just during an introductory period after the account is opened ("first year", "first 6 months"): the length in months (12 for "first year"). Otherwise leave it out.
+- conditions: copy, word for word, each sentence in the text that excludes or restricts this one rate: excluded stores, a minimum, who qualifies. These are often in footnotes, which repeat the rate with its exclusions. Never paraphrase. Leave it out if there are none.
+- cardConditions (at the top level, not in a rule): copy, word for word, each sentence that limits several of this card's rates at once, such as how stores get categorized or limits on digital wallets. Do not repeat them in a rule's conditions. Leave it out if there are none.
 - Ignore sign-up bonuses, statement credits, APRs, fees, and what points are worth.
-- If the text states no rate for the card, reply {{"cardConditions": [], "rules": []}}.
-
-Card: "{card["name"]}" (issued by {card["issuer"]}; it earns {unit}).
+- Leave out every field that would be null, false or an empty list: a rule needs only categories, selection, rate, unit and quote.
+- Write the JSON on one line, with no indentation.
+- If the text states no rate for the card, reply {{"rules": []}}."""
+    user = f"""Card: "{card["name"]}" (issued by {card["issuer"]}; it earns {unit}).
 
 Text:
 \"\"\"
 {chunk}
 \"\"\""""
-    return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
+    return [{"role": "system", "content": f"{SYSTEM_PROMPT}\n\n{instructions}"}, {"role": "user", "content": user}]
 
 
 def parse_reply(content: str) -> tuple[list, list]:
@@ -985,6 +994,9 @@ RESPONSE_MODES = {
     "prompt": "send no format field: describe the shape in the prompt and read the reply",
 }
 TOKEN_FIELDS = ("max_tokens", "max_completion_tokens")  # newer OpenAI models want the second
+# How much a model reasons before it answers, sent as reasoning_effort (OpenAI's name, which LM Studio and vLLM take too).
+# "" sends nothing, so the model does what it does by default. Not every model honours it.
+REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high")
 
 
 class ServerHTTPError(OSError):
@@ -1003,23 +1015,26 @@ class ChatServer:
         self, base_url: str, model: str, timeout: float = DEFAULT_TIMEOUT, urlopen=urllib.request.urlopen,
         max_tokens: int = DEFAULT_MAX_TOKENS, extra_body: dict | None = None, prompt_suffix: str = "",
         api_key: str = "", response_mode: str = "json_schema", token_field: str = "max_tokens",
-        temperature: float | None = 0,
+        temperature: float | None = 0, reasoning_effort: str = "",
     ) -> None:
         if response_mode not in RESPONSE_MODES or token_field not in TOKEN_FIELDS:
             raise ValueError(f"response_mode must be one of {list(RESPONSE_MODES)} and token_field one of {list(TOKEN_FIELDS)}")
+        if reasoning_effort and reasoning_effort not in REASONING_EFFORTS:
+            raise ValueError(f"reasoning_effort must be one of {list(REASONING_EFFORTS)}, or empty for the model's default")
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.timeout = timeout
         self.urlopen = urlopen
         self.max_tokens = max_tokens
         # Two ways to steer a model without changing code: fields added to every request (for example
-        # {"reasoning_effort": "none"}) and a line added to the end of every prompt (for example "/no_think").
+        # {"top_p": 0.9}) and a line added to the end of every prompt (for example "/no_think").
         self.extra_body = extra_body or {}
         self.prompt_suffix = prompt_suffix.strip()
         self.api_key = api_key.strip()
         self.response_mode = response_mode
         self.token_field = token_field
         self.temperature = temperature
+        self.reasoning_effort = reasoning_effort
         self.last_meta: dict = {}  # how the latest reply ended: finish reason, tokens used, reasoning text
 
     def _request(self, url: str, data: bytes | None = None) -> urllib.request.Request:
@@ -1061,6 +1076,8 @@ class ChatServer:
         body: dict = {self.token_field: self.max_tokens}
         if self.temperature is not None:  # some models accept only their default
             body["temperature"] = self.temperature
+        if self.reasoning_effort:
+            body["reasoning_effort"] = self.reasoning_effort  # a try's own extra fields may still change it
         if free:
             pass
         elif self.response_mode == "tool":
@@ -1123,7 +1140,7 @@ def needs_of(rule: dict) -> list[str]:
 
 def candidate_rule(proposal: dict, url: str, page_hash: str | None, verified: str) -> dict:
     """A rule as the candidate stores it. `verified` is "page" when its quote was found on the page and
-    "manual" when a person entered it and the page could not confirm the quote."""
+    "manual" when a person added it at review and no saved page could confirm the quote."""
     return {
         "categories": list(proposal["categories"]),
         "selection": proposal["selection"],
@@ -1289,13 +1306,25 @@ def _retype_top_spend(proposal):
             "hasOtherChoices": bool(listed and _count(listed.group(1)) > len(categories))}
 
 
+def with_defaults(proposal):
+    """A proposal with every field the model left out (RULE_DEFAULTS), and its unit read from its quote when it gave
+    none: a percent in the quote is percent, points, miles or X are per-dollar. A field the model did give is kept."""
+    if not isinstance(proposal, dict):
+        return proposal
+    filled = {**{field: (list(value) if isinstance(value, list) else value) for field, value in RULE_DEFAULTS.items()}, **proposal}
+    if filled.get("unit") is None and isinstance(filled.get("quote"), str):
+        quote = filled["quote"]
+        filled["unit"] = _rate_unit(quote) or ("percent" if "%" in quote else "per-dollar")
+    return filled
+
+
 def split_fixed(proposal) -> list:
     """Tidy-ups of what the model proposed that change nothing about its meaning: a rotating rule mislabeled
     as choose or top-spend is retyped, and a "fixed" rule that lists several categories says the rate applies to each, so it becomes one rule
     per category with the same quote, and each is then checked on its own. The model does this often
     ("3% on dining, groceries and streaming"); nothing about the rule changes. A "choose" or "top-spend" rule
     that picks as many categories as it lists is fixed in the same way."""
-    proposal = _unstated_cap(_retype_rotating(_fill_base_category(proposal)))
+    proposal = _unstated_cap(_retype_rotating(_fill_base_category(with_defaults(proposal))))
     categories = proposal.get("categories") if isinstance(proposal, dict) else None
     picks = proposal.get("picks") if isinstance(proposal, dict) else None
     if (
@@ -1424,7 +1453,9 @@ def _in_order(rules) -> list[dict]:
     return sorted(rules, key=lambda r: (r["categories"][0] if r["categories"] else "~", -r["rate"]))  # "~" sorts rotating rules last
 
 
-MAX_FOLLOW_UPS = 6
+# Rate sentences no rule covers after the chunks, asked about together in one call. One call per sentence cost a whole
+# reply each (497 of 1,066 calls on the full run of 2026-11); together they share one.
+MAX_FOLLOW_UPS = 12
 _REWARD_SENTENCE = re.compile(r"\b(earn|earns|earning|cash back|points|miles)\b", re.I)
 
 
@@ -1586,9 +1617,9 @@ def extract_card(
     and a status: ok, no-rules (the page states none), wrong-page (it doesn't name the card) or failed
     (the model could not be read for at least one chunk, so the result is incomplete).
 
-    After the chunks, each sentence that states a rate but that no accepted rule covers yet is asked about
-    on its own (up to MAX_FOLLOW_UPS), the longest first. The model skips sentences in a long chunk; asking alone
-    catches them. Before that, a long part the model returned no rules for is asked again in pieces
+    After the chunks, the sentences that state a rate but that no accepted rule covers yet are asked about together,
+    in one call (up to MAX_FOLLOW_UPS of them, the longest first). The model skips sentences in a long chunk; asking
+    about them apart from the page catches them. Before that, a long part the model returned no rules for is asked again in pieces
     (RETRY_CHUNK_CHARS). Last, the page's quarterly calendar gives the rotating rule a dated rule for each quarter
     it names that hasn't ended by `today` (calendar_rules); `calendar` is the text of the card's calendar page, if
     it has one, and only that page is read for quarters then.
@@ -1631,6 +1662,10 @@ def extract_card(
             elif condition.strip() not in candidate["cardConditions"]:
                 candidate["cardConditions"].append(condition.strip())
 
+    def uncovered(piece: str) -> bool:
+        rules = list(accepted.values())
+        return any(not _covered(sentence, rules) for sentence in _this_cards_sentences(piece, page, rows))
+
     failures = 0
     to_ask = [c for c in chunk_lines(model_text(text), max_chars) if has_rates(c)]
     for number, chunk in enumerate(to_ask, 1):
@@ -1644,22 +1679,18 @@ def extract_card(
         if not reply[0] and len(chunk) > RETRY_CHUNK_CHARS:
             # No rules for a part that states rates: qwen answers a long part with none at once and finds them in
             # its pieces. Follow-ups alone can't make up for it: they stop at MAX_FOLLOW_UPS.
-            for piece in (p for p in chunk_lines(chunk, RETRY_CHUNK_CHARS) if has_rates(p)):
+            # Only pieces with a rate sentence of this card's that no rule covers yet: a piece of another card's rates,
+            # or one the rules already cover, can add nothing (Discover's page asked 11 times, Wells Fargo Reflect's 6).
+            for piece in (p for p in chunk_lines(chunk, RETRY_CHUNK_CHARS) if uncovered(p)):
                 retry = ask(piece)  # like a follow-up, a miss here is no failure: the part's own reply was read
                 if retry is not None:
                     take(retry)
 
     this_cards = _this_cards_sentences(text, page, rows)
-    # The longest first: a sentence carries the cap and terms its heading leaves out, and once it is a rule the
-    # heading is covered and needn't use up a follow-up (or give the rule again without its cap).
-    candidate["followUps"] = 0
-    for sentence in sorted(this_cards, key=len, reverse=True) if follow_up else []:
-        if candidate["followUps"] == MAX_FOLLOW_UPS:
-            break
-        if _covered(sentence, list(accepted.values())):
-            continue
-        candidate["followUps"] += 1
-        reply = ask(sentence)  # a miss here is not a failure of the card: the chunks already covered the rest
+    asked = follow_up_sentences(this_cards, list(accepted.values())) if follow_up else []
+    candidate["followUps"] = len(asked)
+    if asked:
+        reply = ask("\n".join(asked))  # a miss here is not a failure of the card: the chunks already covered the rest
         if reply is not None:
             take(reply)
     quarters_text, quarters_url = quarters_page(card, text, calendar)
@@ -1667,7 +1698,7 @@ def extract_card(
         accepted.setdefault(_merge_key(rule), rule)  # two calendars naming a quarter the same way are one rule
     still_missing = [s for s in this_cards if not _covered(s, list(accepted.values()))]
 
-    candidate["rules"] = _in_order(without_covered(list(accepted.values())))
+    candidate["rules"] = _in_order(without_uncapped_twins(without_covered(list(accepted.values()))))
     candidate["needs"] = _needs(candidate["rules"])
     candidate["warnings"] = card_warnings(candidate["rules"]) + _missing_warning(still_missing)
     if failures:
@@ -1676,6 +1707,39 @@ def extract_card(
     elif not accepted:
         candidate["status"] = "no-rules"
     return candidate
+
+
+def follow_up_sentences(sentences: list[str], rules: list[dict]) -> list[str]:
+    """The rate sentences to ask about after the chunks: those no rule covers, the longest first, up to MAX_FOLLOW_UPS.
+    The longest go first because a sentence carries the cap and terms its heading leaves out ("3% Cash Back at U.S. Gas
+    Stations" above "3% cash back at U.S. gas stations on up to $6,000 per year"), and a sentence already inside a longer
+    one that is asked adds nothing."""
+    chosen: list[str] = []
+    for sentence in sorted(sentences, key=len, reverse=True):
+        if len(chosen) == MAX_FOLLOW_UPS:
+            break
+        flat = normalize(sentence)
+        if _covered(sentence, rules) or any(flat in normalize(longer) for longer in chosen):
+            continue
+        chosen.append(sentence)
+    return chosen
+
+
+def without_uncapped_twins(rules: list[dict]) -> list[dict]:
+    """The rules without one that is another with its cap left out: the same fixed rate on the same category, once from
+    a sentence that states the cap and once from a heading or tile that doesn't. A rate can't be both capped and not, and
+    the sentence that names the cap is the fuller reading. Rotating and chosen rates are left alone."""
+    def terms(rule):
+        key = list(_merge_key(rule))
+        key[5] = key[6] = None  # capAmount, capPeriod
+        return tuple(key)
+
+    def fixed(rule):
+        return rule["selection"] == "fixed" and rule["categories"]
+
+    capped = {terms(rule) for rule in rules if fixed(rule) and rule.get("capAmount") is not None}
+    return [rule for rule in rules
+            if not fixed(rule) or rule.get("capAmount") is not None or rule.get("capUnknown") or terms(rule) not in capped]
 
 
 def _this_cards_sentences(text: str, page: "CardPage", rows: dict[str, str]) -> list[str]:
@@ -1703,7 +1767,7 @@ def recheck_rejected(card: dict, candidate: dict, text: str) -> int:
     read_again = 0
     for key, rule in list(accepted.items()):  # a list the extraction named too few of is read from the page now
         if rule["selection"] in ("choose", "top-spend") and rule["verified"] == "page":
-            proposal = {**{f: rule.get(f) for f in RULE_SCHEMA["required"] if f != "quote"}, "quote": rule["evidence"]["quote"]}
+            proposal = {**{f: rule.get(f) for f in RULE_FIELDS if f != "quote"}, "quote": rule["evidence"]["quote"]}
             read = read_list(proposal, text, page_norm, rows)
             if read != proposal and validate_rule(read, page_norm, rows) is None:
                 del accepted[key]
@@ -1732,35 +1796,6 @@ def recheck_rejected(card: dict, candidate: dict, text: str) -> int:
     return gained
 
 
-def manual_candidate(card: dict, entry: dict, text: str | None, page_hash: str | None) -> dict:
-    """The candidate for a card whose rules a person entered (manual-rules.json), checked the same way
-    but without needing the page. A rule is "page" verified when its quote is on the cached page, else
-    "manual". Rules that break the shape rules (bad category, rate not in the quote...) are rejected."""
-    candidate = _empty_candidate(card, "manual", None, page_hash, "manual")
-    page_norm, rows = (normalize(text), tier_rows(text)) if text else (None, None)
-    for proposal in entry.get("rules", []):
-        grounded = page_norm is not None and validate_rule(proposal, page_norm, rows) is None
-        problem = None if grounded else validate_rule(proposal, None)
-        if problem:
-            candidate["rejected"].append({"rule": proposal, "reason": problem})
-            continue
-        candidate["rules"].append(candidate_rule(proposal, card["sourceUrl"], page_hash, "page" if grounded else "manual"))
-    for condition in entry.get("cardConditions", []):
-        problem = check_condition(condition, None)
-        if problem:
-            candidate["rejected"].append({"cardCondition": condition, "reason": problem})
-        else:
-            candidate["cardConditions"].append(condition.strip())
-    candidate["cardConditionsOnPage"] = page_norm is not None and all(
-        normalize(c) in page_norm for c in candidate["cardConditions"]
-    )
-    candidate["needs"] = _needs(candidate["rules"])
-    candidate["warnings"] = card_warnings(candidate["rules"])
-    if not candidate["rules"]:
-        candidate["status"] = "no-rules"
-    return candidate
-
-
 def redirected_candidate(card: dict, entry: dict, page_hash: str | None, model: str) -> dict | None:
     """The candidate for a card whose page sent the reader up to a listing (fetch.redirected_up), or None. It is
     "wrong-page" with a note saying where it ended up, and the model isn't asked: the page's rates are other cards'."""
@@ -1772,17 +1807,56 @@ def redirected_candidate(card: dict, entry: dict, page_hash: str | None, model: 
     return candidate
 
 
-def up_to_date(path: Path, page_hash: str, model: str, entry: dict | None = None) -> bool:
-    """Whether a card's saved candidate is for this page, model and prompt. A card whose page redirected up to a listing
-    is up to date only once its candidate says "wrong-page" (redirected_candidate), whatever the model."""
-    previous = fetch.read_json(path, None)
-    if entry and fetch.redirected_up(entry):
-        return bool(previous and previous.get("status") == "wrong-page" and previous.get("pageHash") == page_hash)
-    return bool(
-        previous
-        and previous.get("status") != "failed"
-        and (previous.get("pageHash"), previous.get("model"), previous.get("promptVersion")) == (page_hash, model, PROMPT_VERSION)
-    )
+def read_from_current_pages(candidate: dict | None, entry: dict) -> bool:
+    """Whether a saved candidate was read from the text a model would read of the card's pages now (fetch.reading_hash).
+    A change elsewhere on a page (menus, scripts' text) leaves it current, and so does a new model or prompt: running one on
+    an unchanged page is a person's choice (force), since it would only reword rules a person may have decided on. A
+    candidate saved before readings were kept is current while its pages are exactly as they were."""
+    if not candidate:
+        return False
+    reading = fetch.reading_hash(entry)
+    if reading and candidate.get("readingHash"):
+        return candidate["readingHash"] == reading
+    return candidate.get("pageHash") == fetch.pages_hash(entry)
+
+
+def current(candidate: dict | None, entry: dict) -> bool:
+    """Whether a card's saved candidate needs no extracting: it didn't fail and was read from its pages as they are now
+    (read_from_current_pages). One that didn't fail and isn't current is Out of date. A card whose page redirected up to a
+    listing is current only once its candidate says "wrong-page" (redirected_candidate)."""
+    if not candidate or not read_from_current_pages(candidate, entry):
+        return False
+    if fetch.redirected_up(entry):
+        return candidate.get("status") == "wrong-page"
+    return candidate.get("status") != "failed"
+
+
+def up_to_date(path: Path, entry: dict) -> bool:
+    """Whether the candidate saved at `path` is current (current)."""
+    return current(fetch.read_json(path, None), entry)
+
+
+def out_of_date(candidate: dict | None, entry: dict) -> bool:
+    """Whether a card's rules were read from text a model would no longer read on its pages: it has a candidate that didn't
+    fail and isn't current. A failed extraction is a card to extract again, but not Out of date."""
+    return bool(candidate) and candidate.get("status") != "failed" and not current(candidate, entry)
+
+
+def note_readings(cards: list[dict], state: dict, cache: Path, candidates: Path) -> int:
+    """Note the reading (fetch.reading_hash) on each candidate saved before readings were kept whose pages are still the
+    ones it was read from, so a later change elsewhere on a page doesn't make it Out of date. Run before pages are
+    fetched again: after, the pages it was read from may be gone. Returns how many were noted."""
+    noted = 0
+    for card in cards:
+        path = candidates / f"{card['id']}.json"
+        candidate, entry = fetch.read_json(path, None), state.get(card["id"], {})
+        if not candidate or candidate.get("readingHash") or candidate.get("pageHash") != fetch.pages_hash(entry):
+            continue
+        reading = fetch.saved_reading_hash(card["id"], entry, cache)
+        if reading:
+            fetch.write_json(path, {**candidate, "readingHash": reading})
+            noted += 1
+    return noted
 
 
 class ServerProblem(Exception):
@@ -1813,14 +1887,6 @@ def check_server(client: ChatServer) -> list[str]:
     return available
 
 
-def load_manual(cards: list[dict], path: Path = MANUAL_RULES) -> dict:
-    manual = fetch.read_json(path, {})
-    unknown = sorted(set(manual) - {card["id"] for card in cards})
-    if unknown:
-        raise ValueError(f"manual-rules.json names cards that aren't in the seed: {unknown}")
-    return manual
-
-
 def has_page(card: dict, state: dict, cache: Path) -> bool:
     entry = state.get(card["id"], {})
     return bool(entry.get("hash")) and fetch.text_saved(card["id"], entry, cache)
@@ -1842,14 +1908,14 @@ def summarize_calls(calls: list[dict]) -> dict:
 
 
 def process_cards(
-    chosen: list[dict], *, state: dict, manual: dict, client: ChatServer, chunk_chars: int, force: bool,
+    chosen: list[dict], *, state: dict, client: ChatServer, chunk_chars: int, force: bool,
     cache: Path, candidates: Path, emit, ensure_server=None, progress=None, should_stop=None, follow_up: bool = True,
 ) -> dict[str, int]:
     """Extract rules for the chosen cards one at a time, saving each candidate as it finishes.
 
     `emit(event)` hears about every card: {"event": "card-start", ...} then {"event": "card", "status": ...}.
-    `ensure_server()` runs once, just before the first card that needs the model (hand-entered cards
-    don't). `progress(card_id, done, total)` hears about each chunk sent. `should_stop()` is asked
+    `ensure_server()` runs once, just before the first card that needs the model (a card redirected to another
+    card's page, or one already up to date, doesn't). `progress(card_id, done, total)` hears about each chunk sent. `should_stop()` is asked
     between cards, and `progress` may raise Stopped to end a card early."""
     counts: dict[str, int] = {}
     server_checked = False
@@ -1857,46 +1923,48 @@ def process_cards(
         if should_stop and should_stop():
             raise Stopped
         base = {"index": number, "total": len(chosen), "id": card["id"], "name": card["name"]}
-        page_hash = fetch.pages_hash(state.get(card["id"], {}))
+        entry = state.get(card["id"], {})
+        page_hash, reading = fetch.pages_hash(entry), fetch.reading_hash(entry)
         text = (cache / card["id"] / "latest.txt").read_text(encoding="utf-8") if has_page(card, state, cache) else None
         calendar = fetch.saved_calendar(card, cache)
         path = candidates / f"{card['id']}.json"
-        if card["id"] in manual:
-            emit({"event": "card-start", **base, "kind": "hand-entered"})
-            candidate = manual_candidate(card, manual[card["id"]], text, page_hash)
-        else:
-            redirected = redirected_candidate(card, state.get(card["id"], {}), page_hash, client.model)
-            if redirected:
-                emit({"event": "card-start", **base, "kind": "redirected"})
-                fetch.write_json(path, redirected)
-                counts["wrong-page"] = counts.get("wrong-page", 0) + 1
-                emit({"event": "card", **base, "status": "wrong-page", "rules": 0, "rejected": 0, "errors": [], "warnings": [redirected["note"]]})
-                continue
-            if not force and up_to_date(path, page_hash, client.model):
-                counts["up-to-date"] = counts.get("up-to-date", 0) + 1
-                emit({"event": "card", **base, "status": "up-to-date", "rules": None, "rejected": None, "errors": []})
-                continue
-            if not server_checked:
-                if ensure_server:
-                    ensure_server()
-                server_checked = True
-            emit({"event": "card-start", **base, "kind": "model"})
-            calls: list[dict] = []
+        redirected = redirected_candidate(card, entry, page_hash, client.model)
+        if redirected:
+            redirected["readingHash"] = reading
+            emit({"event": "card-start", **base, "kind": "redirected"})
+            fetch.write_json(path, redirected)
+            counts["wrong-page"] = counts.get("wrong-page", 0) + 1
+            emit({"event": "card", **base, "status": "wrong-page", "rules": 0, "rejected": 0, "errors": [], "warnings": [redirected["note"]]})
+            continue
+        previous = fetch.read_json(path, None)
+        if not force and current(previous, entry):
+            if reading and not previous.get("readingHash"):  # read before readings were kept: note it, so a menu change isn't a change
+                fetch.write_json(path, {**previous, "readingHash": reading})
+            counts["up-to-date"] = counts.get("up-to-date", 0) + 1
+            emit({"event": "card", **base, "status": "up-to-date", "rules": None, "rejected": None, "errors": []})
+            continue
+        if not server_checked:
+            if ensure_server:
+                ensure_server()
+            server_checked = True
+        emit({"event": "card-start", **base, "kind": "model"})
+        calls: list[dict] = []
 
-            def timed(messages: list[dict]) -> str:
-                started = time.monotonic()
-                try:
-                    return client.complete(messages)
-                finally:
-                    calls.append({"seconds": time.monotonic() - started, **client.last_meta})
+        def timed(messages: list[dict]) -> str:
+            started = time.monotonic()
+            try:
+                return client.complete(messages)
+            finally:
+                calls.append({"seconds": time.monotonic() - started, **client.last_meta})
 
-            candidate = extract_card(
-                card, text, page_hash, timed, client.model, chunk_chars,
-                progress=(lambda done, total, _id=card["id"]: progress(_id, done, total)) if progress else None,
-                follow_up=follow_up, calendar=calendar,
-            )
-            candidate["stats"] = summarize_calls(calls)
-        if rotates(fetch.read_json(path, None)):
+        candidate = extract_card(
+            card, text, page_hash, timed, client.model, chunk_chars,
+            progress=(lambda done, total, _id=card["id"]: progress(_id, done, total)) if progress else None,
+            follow_up=follow_up, calendar=calendar,
+        )
+        candidate["stats"] = summarize_calls(calls)
+        candidate["readingHash"] = reading
+        if rotates(previous):
             candidate["rotated"] = True
         fetch.write_json(path, candidate)
         counts[candidate["status"]] = counts.get(candidate["status"], 0) + 1
@@ -1912,17 +1980,19 @@ def main() -> int:
     parser.add_argument("--only", nargs="+", default=[], metavar="ID")
     parser.add_argument("--issuer", default="")
     parser.add_argument("--limit", type=int)
-    parser.add_argument("--force", action="store_true", help="redo cards whose page, model and prompt are unchanged")
+    parser.add_argument("--force", action="store_true", help="redo cards that aren't out of date: to read them with a new model or prompt")
     saved = fetch.read_json(SAVED_SETTINGS, {})  # what the web page (ui.py) last saved; flags override it
     parser.add_argument("--base-url", default=os.environ.get("LLM_BASE_URL") or os.environ.get("LM_STUDIO_URL") or saved.get("baseUrl", DEFAULT_URL))
     parser.add_argument("--model", default=os.environ.get("LLM_MODEL") or os.environ.get("LM_STUDIO_MODEL") or saved.get("model", DEFAULT_MODEL))
     parser.add_argument("--chunk-chars", type=int, default=saved.get("chunkChars", CHUNK_CHARS), help="page text sent to the model at a time")
     parser.add_argument("--max-tokens", type=int, default=saved.get("maxTokens", DEFAULT_MAX_TOKENS), help="reply limit, including any reasoning")
     parser.add_argument("--timeout", type=int, default=saved.get("timeoutSeconds", DEFAULT_TIMEOUT), help="seconds to wait for one reply")
-    parser.add_argument("--extra-body", default=saved.get("extraBody", ""), metavar="JSON", help='fields added to every request, e.g. \'{"reasoning_effort": "none"}\'')
+    parser.add_argument("--extra-body", default=saved.get("extraBody", ""), metavar="JSON", help='fields added to every request, e.g. \'{"top_p": 0.9}\' (reasoning has --reasoning)')
     parser.add_argument("--prompt-suffix", default=saved.get("promptSuffix", ""), help='text added to the end of every prompt, e.g. "/no_think"')
     parser.add_argument("--response-mode", default=saved.get("responseMode", "json_schema"), choices=list(RESPONSE_MODES))
     parser.add_argument("--token-field", default=saved.get("tokenField", "max_tokens"), choices=TOKEN_FIELDS, help="name of the reply-limit field")
+    parser.add_argument("--reasoning", default=saved.get("reasoning", ""), choices=["", *REASONING_EFFORTS],
+                        help="how much the model reasons, sent as reasoning_effort (empty: the model's default)")
     parser.add_argument("--temperature", type=float, default=saved.get("temperature", 0), help="sampling temperature (omit with the page's settings if the model accepts only its default)")
     args = parser.parse_args()
     try:
@@ -1934,14 +2004,7 @@ def main() -> int:
 
     cards = fetch.read_json(fetch.SEED, {"cards": []})["cards"]
     state = fetch.read_json(fetch.STATE, {})
-    try:
-        manual = load_manual(cards)
-    except ValueError as problem:
-        sys.exit(str(problem))
-    chosen = [
-        c for c in fetch.select(cards, args.only, args.issuer, None)
-        if has_page(c, state, fetch.CACHE) or c["id"] in manual
-    ]
+    chosen = [c for c in fetch.select(cards, args.only, args.issuer, None) if has_page(c, state, fetch.CACHE)]
     chosen = chosen[: args.limit] if args.limit else chosen
     if not chosen:
         sys.exit("No fetched pages match. Run fetch.py first.")
@@ -1952,6 +2015,7 @@ def main() -> int:
         args.base_url, args.model, args.timeout, max_tokens=args.max_tokens, extra_body=extra_body,
         prompt_suffix=args.prompt_suffix, api_key=os.environ.get("LLM_API_KEY") or saved.get("apiKey", ""),
         response_mode=args.response_mode, token_field=args.token_field, temperature=args.temperature,
+        reasoning_effort=args.reasoning,
     )
 
     def ensure_server() -> None:
@@ -1969,7 +2033,7 @@ def main() -> int:
             print(f"        {message}", flush=True)
 
     counts = process_cards(
-        chosen, state=state, manual=manual, client=client, chunk_chars=args.chunk_chars, force=args.force,
+        chosen, state=state, client=client, chunk_chars=args.chunk_chars, force=args.force,
         cache=fetch.CACHE, candidates=CANDIDATES, emit=show, ensure_server=ensure_server,
     )
     print("\n" + ", ".join(f"{count} {status}" for status, count in sorted(counts.items())))

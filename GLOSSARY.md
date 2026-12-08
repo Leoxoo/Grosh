@@ -227,13 +227,13 @@ The full-screen summary opened from Home's Month graph: for the Wallet selector'
 Income less Spent for a period: what came in less what went out, not counting transfers, Starting balances, Loan and Debt payments, or anything excluded from report.
 
 **Category report**:
-The Report's card splitting Income and Spent into their parent categories, as donuts: the five largest each get a slice, and the rest share one Everything else slice.
+The Report's card splitting Income and Spent into their parent categories, as donuts. The largest categories the donut has room for each get a slice and an icon on a leg to the middle of it; the rest share one Everything else slice. How many get their own depends on the donut's size: every icon must stay near its slice, and every slice must be clearly wider than its leg.
 
 **Breakdown** / **Trend**:
 The two views of Income or Spent details: Breakdown lists the parent categories with their shares, and Trend bars each Step of the period.
 
 **Everything else**:
-The one slice of a Category report donut that holds every parent category beyond the five largest.
+The one slice of a Category report donut that holds every parent category too small, or too crowded, for a slice of its own. It needs room for its own leg too: while it is too thin, the next smallest category joins it, but never the largest. When everything but the largest is still too thin, it has no icon.
 
 **Step**:
 One bar or row of Net income and Trend: a day, week, month, quarter or year of the period, cut at the period's edges and at today. A Day or Week range splits into days, a Month into weeks, a Quarter or Year into months, and All time or a custom range by its length.
@@ -289,7 +289,7 @@ _Avoid_: Flat rate, default rate
 A Rule that earns more than the Base rate on some purchases. A **Rotating bonus** covers categories the issuer changes each **Quarter** (a calendar quarter), usually after the cardholder activates it; a **Tier boost** is extra earned only by members of a relationship tier (Bank of America's Preferred Rewards).
 
 **Bonuses add up**:
-A Catalog card whose Bonuses are each on top of its Base rate, so a purchase two Bonuses cover earns the Base rate plus what each adds over it (Freedom Flex dining in a dining quarter: 1% + 4% + 2% = 7%). Off by default; a person turns it on for each card. Otherwise a purchase earns the best single rate.
+A Catalog card whose Bonuses are each on top of its Base rate, so a purchase two Bonuses cover earns the Base rate plus what each adds over it (Freedom Flex dining in a dining quarter: 1% + 4% + 2% = 7%). A purchase one Bonus covers earns that Bonus's own rate, which already holds the Base rate (Freedom Flex travel through Chase Travel: 5%, not 1% + 4%). Off by default; a person turns it on for each card. Otherwise a purchase earns the best single rate.
 _Avoid_: Stacking (fine in conversation, but not the switch's name)
 
 **Paid with**:
@@ -308,6 +308,14 @@ _Avoid_: Calendar rule, dated rule
 
 **Candidate**:
 The Rules read from one card's pages (its own, and its Calendar page if it has one) and not yet reviewed, with the proposals the checks rejected.
+
+**Out of date**:
+A Candidate whose Rules were read from page text that is no longer on its card's pages: the parts a model reads (those stating rates, and the Calendar page) have changed since. Only an Out of date Candidate needs extracting again; a page whose menus or scripts changed doesn't make it one, and neither does a new model or prompt.
+_Avoid_: Stale, changed (a page can change without its Candidate being Out of date)
+
+**OpenCard**:
+A public site of card data (opencardai.com) that the review compares with our Rules, and whose update to a card is a reason to read that card's page again. It is never shipped in the Rewards catalog and never a reason to extract or publish.
+_Avoid_: Source, reference catalog
 
 **Decision**:
 A person's accept or reject on one Rule, or an accepted fix to it. Only accepted Rules reach the Rewards catalog.
