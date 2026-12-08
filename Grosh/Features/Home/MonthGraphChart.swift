@@ -218,9 +218,9 @@ private struct MonthGraphPopup: View {
     }
 }
 
-/// The Difference shading under a Month graph's lines: each segment's gap between the line and the gray line, a day at a
-/// time, in a gradient that is strongest at the line and clear at the gray line, red where the Difference is worse and
-/// green where it is better.
+/// The Difference shading under a Month graph's lines: each segment's gap between the line and the gray line as one shape,
+/// in a gradient that is strongest at the line and clear at the gray line, red where the Difference is worse and green
+/// where it is better. One shape per segment, not one per day, so no seams show between the days.
 private struct MonthGraphDifferenceShading: View {
     /// How strong the tint is at the line.
     static let opacity = 0.5
@@ -236,34 +236,45 @@ private struct MonthGraphDifferenceShading: View {
                 let origin = geometry[plotFrame].origin
                 for segment in segments {
                     let color = segment.verdict.color
-                    let gradient = Gradient(colors: [color.opacity(Self.opacity), color.opacity(0)])
-                    for (start, end) in zip(segment.points, segment.points.dropFirst()) {
-                        guard let lineStart = place(start.position, start.lineCents, from: origin),
-                              let lineEnd = place(end.position, end.lineCents, from: origin),
-                              let grayStart = place(start.position, start.comparisonCents, from: origin),
-                              let grayEnd = place(end.position, end.comparisonCents, from: origin)
-                        else { continue }
-                        var day = Path()
-                        day.addLines([lineStart, lineEnd, grayEnd, grayStart])
-                        day.closeSubpath()
-                        // From halfway along the line's edge to halfway along the gray line's, so the tint fades
-                        // across the gap however the two slope.
-                        context.fill(day, with: .linearGradient(
-                            gradient, startPoint: midpoint(lineStart, lineEnd), endPoint: midpoint(grayStart, grayEnd)
-                        ))
-                    }
+                    let line = segment.points.compactMap { place($0.position, $0.lineCents, from: origin) }
+                    let gray = segment.points.compactMap { place($0.position, $0.comparisonCents, from: origin) }
+                    guard line.count == segment.points.count, gray.count == segment.points.count,
+                          let fade = fade(from: line, to: gray)
+                    else { continue }
+                    // Along the line, then back along the gray line.
+                    var gap = Path()
+                    gap.addLines(line + gray.reversed())
+                    gap.closeSubpath()
+                    context.fill(gap, with: .linearGradient(
+                        Gradient(colors: [color.opacity(Self.opacity), color.opacity(0)]),
+                        startPoint: fade.start, endPoint: fade.end
+                    ))
                 }
             }
         }
     }
 
+    /// Where the segment's tint runs, straight up or down: from the line's point farthest from the gray line to the gray
+    /// line's point farthest from the line, so the whole gap fades from the line's side to the gray line's. `nil` when the
+    /// two never part.
+    private func fade(from line: [CGPoint], to gray: [CGPoint]) -> (start: CGPoint, end: CGPoint)? {
+        let lineYs = line.map(\.y)
+        let grayYs = gray.map(\.y)
+        // Screen y grows downward: the line is above the gray line when its ys are smaller.
+        let gap = zip(lineYs, grayYs).reduce(0) { $0 + ($1.1 - $1.0) }
+        guard gap != 0, let lineMin = lineYs.min(), let lineMax = lineYs.max(),
+              let grayMin = grayYs.min(), let grayMax = grayYs.max()
+        else { return nil }
+        let isLineAbove = gap > 0
+        return (
+            start: CGPoint(x: 0, y: isLineAbove ? lineMin : lineMax),
+            end: CGPoint(x: 0, y: isLineAbove ? grayMax : grayMin)
+        )
+    }
+
     /// Where a total of `cents` at `position` across the period sits in the canvas, the plot's corner being at `origin`.
     private func place(_ position: Double, _ cents: Double, from origin: CGPoint) -> CGPoint? {
         proxy.position(for: (position, cents)).map { CGPoint(x: $0.x + origin.x, y: $0.y + origin.y) }
-    }
-
-    private func midpoint(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
-        CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
     }
 }
 
