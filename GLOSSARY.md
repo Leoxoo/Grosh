@@ -161,11 +161,15 @@ _Avoid_: Trash, recycle bin
 Archiving a wallet keeps it in place but out of the Total and the pickers, and pauses its Recurring transactions. Deleting a wallet, a transaction or a Recurring transaction moves it to Recently Deleted. A Card or category can only be deleted while it has no transactions; otherwise it is merged away or retired (a Card is archived, a category hidden).
 
 **Search**:
-Finding transactions across all time and every wallet, archived ones included, by what was typed: words in the note, With, People, Event, category, Card and its bank, and wallet, or an amount. Every word typed has to be found. Besides what was typed as it is, search also finds a bank by its short name ("bofa", "amex"), a word typed with a typo ("headphnes"), and words close in meaning ("earbuds" for "headphones"); it never finds less than the text typed as it is would.
+Finding transactions across all time and every wallet, archived ones included, by what was typed: words in the note, With, People, Event, category, Card and its bank, and wallet, or an amount. Every word typed has to be found. Besides what was typed as it is, search also finds a bank by its short name ("bofa", "amex"), a word typed with a typo ("headphnes"), and words close in meaning ("earbuds" for "headphones"): its **non-exact matches**. It never finds less than the text typed as it is would.
 _Avoid_: Lookup, query
 
+**Show non-exact matches**:
+The switch over search results that lists the non-exact matches too, with how many more there are. It starts on; turned off, the list holds only what was typed, by day. When nothing holds what was typed, the non-exact matches are listed anyway, and the switch doesn't show.
+_Avoid_: Fuzzy search, smart search
+
 **Top matches**:
-The few best answers to a Search, listed above the matches by day when search found something other than the text as typed, so a close typo or related word never buries what was meant.
+The few best answers to a Search, listed above the matches by day while Show non-exact matches is on, so a non-exact match newer than what was meant never buries it.
 _Avoid_: Best results, suggestions
 
 ### Recurring transactions

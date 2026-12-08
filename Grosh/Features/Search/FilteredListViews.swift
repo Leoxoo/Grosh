@@ -48,9 +48,13 @@ struct TransactionFilterButton: View {
 /// A searched or filtered list's count and what the matches add up to (``TransactionListing/total``), in place of the
 /// period's balances, with Clear Filters under them while a filter is set. With a Card filter on, the total is the
 /// Card's, to check against the bank's app.
+///
+/// While search found more by a typo, a short name or a related word than what was typed, Show non-exact matches lists
+/// those too. It starts on; turned off, the list holds only what was typed, by day.
 struct FilterSummary: View {
     @Binding var filter: TransactionFilter
     let listing: TransactionListing
+    @Binding var showsNonExact: Bool
 
     var body: some View {
         VStack(spacing: 6) {
@@ -63,6 +67,14 @@ struct FilterSummary: View {
                     title: Text(verbatim: filter.totalTitle),
                     value: AmountText(amount: listing.total, showsPlusSign: true, showsColor: false)
                 )
+            }
+            if listing.nonExactMatches > 0 {
+                Toggle(isOn: $showsNonExact) {
+                    Text(Strings.Search.showNonExact)
+                    Text(Strings.Search.nonExactMore(listing.nonExactMatches))
+                }
+                .font(.subheadline)
+                .padding(.top, 4)
             }
             if filter.hasFilters {
                 Button(Strings.Search.clearFilters, systemImage: "xmark.circle") { filter.clearFilters() }

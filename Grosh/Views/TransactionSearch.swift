@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftData
+import SwiftUI
 
 /// Search across every transaction outside Recently Deleted of one model context, run away from the screen so typing
 /// never waits for it. The Transactions tab's search and Search share it.
@@ -18,6 +19,8 @@ final class TransactionSearch {
     @ObservationIgnored private var index: Task<Indexed, Never>?
     /// The text searched last, searched again when the index changes.
     @ObservationIgnored private var text = ""
+    /// The search running for the last text typed.
+    @ObservationIgnored private var searching: Task<Void, Never>?
     @ObservationIgnored private weak var context: ModelContext?
     @ObservationIgnored private let container: ModelContainer
     @ObservationIgnored nonisolated(unsafe) private var saves: (any NSObjectProtocol)?
@@ -66,8 +69,20 @@ final class TransactionSearch {
         _ = indexed()
     }
 
-    /// Searches every transaction for `text` away from the screen, after a short pause in case more is typed. Run it
-    /// from `task(id:)`, which cancels it when the text changes.
+    /// `text`, searching each change typed into it, the search before it stopping. A search field binds to it, so the
+    /// search starts with each change however many come in one frame, with nothing watching the text.
+    func searching(_ text: Binding<String>) -> Binding<String> {
+        Binding {
+            text.wrappedValue
+        } set: { [self] newValue in
+            text.wrappedValue = newValue
+            searching?.cancel()
+            searching = Task { await search(newValue) }
+        }
+    }
+
+    /// Searches every transaction for `text` away from the screen, after a short pause in case more is typed, unless
+    /// the task it runs in is cancelled first.
     func search(_ text: String) async {
         self.text = text
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }

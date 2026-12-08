@@ -8,11 +8,13 @@ struct TransactionSearchView: View {
     @Environment(\.modelContext) private var context
     @State private var filter = TransactionFilter()
     @State private var isSearchPresented = true
+    @State private var showsNonExact = true
 
     var body: some View {
         let search = TransactionSearch.of(context)
         let listing = TransactionListing.search(
-            transactions, filter: filter, found: filter.isSearching ? search.hits(for: filter.searchText) ?? [] : nil
+            transactions, filter: filter, found: filter.isSearching ? search.hits(for: filter.searchText) ?? [] : nil,
+            showsNonExact: showsNonExact
         )
         let results = listing.transactions
         let isFinding = filter.isSearching && !search.hasFinished(filter.searchText)
@@ -40,7 +42,7 @@ struct TransactionSearchView: View {
         // A bar rather than an inset, so the results scrolling under it fade as they do under the system bar.
         .safeAreaBar(edge: .top, spacing: 0) {
             if !results.isEmpty {
-                FilterSummary(filter: $filter, listing: listing)
+                FilterSummary(filter: $filter, listing: listing, showsNonExact: $showsNonExact)
                     .padding(.vertical, 8)
             }
         }
@@ -55,10 +57,11 @@ struct TransactionSearchView: View {
                 NoMatchingTransactionsView(filter: filter)
             }
         }
-        // Searched away from the screen, after a short pause while more is typed (``TransactionSearch``).
-        .task(id: filter.searchText) { await search.search(filter.searchText) }
         .onAppear { search.prepare() }
-        .searchable(text: $filter.searchText, isPresented: $isSearchPresented, prompt: Strings.Common.searchPrompt)
+        .searchable(
+            text: search.searching($filter.searchText), isPresented: $isSearchPresented,
+            prompt: Strings.Common.searchPrompt
+        )
         .navigationTitle(Strings.Screens.search)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

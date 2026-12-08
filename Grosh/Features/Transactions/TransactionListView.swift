@@ -44,6 +44,7 @@ private struct TransactionListContent: View {
     @State private var filter = TransactionFilter()
     /// Whether the search field is open, which the toolbar's Search button turns on.
     @State private var isSearchPresented = false
+    @State private var showsNonExact = true
     /// How far the list has scrolled from its top, which the title fades with and the header rises with.
     /// Rises far enough that the Total reaches the middle of the bar's row, where the bar shows it in its place.
     @State private var scroll = TabRootScroll(rise: 63, shortensHeader: true)
@@ -70,7 +71,7 @@ private struct TransactionListContent: View {
         let search = TransactionSearch.of(context)
         let listing = TransactionListing(
             transactions, ledger: $transactions, showing: walletSelection, on: period.days(today: today), filter: filter,
-            found: filter.isSearching ? search.hits(for: filter.searchText) ?? [] : nil
+            found: filter.isSearching ? search.hits(for: filter.searchText) ?? [] : nil, showsNonExact: showsNonExact
         )
         let shown = listing.transactions
         // While the first results of a search are on their way, its No Results stays hidden.
@@ -140,7 +141,7 @@ private struct TransactionListContent: View {
                 }
                 .hiddenWhileSearching(filter)
                 if filter.isOn {
-                    FilterSummary(filter: $filter, listing: listing)
+                    FilterSummary(filter: $filter, listing: listing, showsNonExact: $showsNonExact)
                 } else {
                     PeriodSummaryView(
                         summary: PeriodSummary(of: listing.selected, in: period, today: today), period: period
@@ -150,9 +151,11 @@ private struct TransactionListContent: View {
             .padding(.vertical, 8)
             .risingWithTabRootTitle(scroll)
         }
-        .searchBehindButton(text: $filter.searchText, isOpen: $isSearchPresented, prompt: Strings.Common.searchPrompt)
-        // Searched away from the screen, after a short pause while more is typed (``TransactionSearch``).
-        .task(id: filter.searchText) { await search.search(filter.searchText) }
+        // Each change typed is searched away from the screen, after a short pause while more is typed
+        // (``TransactionSearch``).
+        .searchBehindButton(
+            text: search.searching($filter.searchText), isOpen: $isSearchPresented, prompt: Strings.Common.searchPrompt
+        )
         .onChange(of: isSearchPresented) {
             if isSearchPresented { search.prepare() }
         }

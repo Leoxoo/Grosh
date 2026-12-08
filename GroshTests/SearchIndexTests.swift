@@ -30,8 +30,9 @@ struct SearchIndexTests {
     /// What Top Matches lists for `text` among `all`, by note.
     private func topMatches(_ text: String, among all: [Transaction], related: [String: [String]] = [:]) -> [String] {
         let found = SearchIndex(SearchDocument.of(all)).hits(for: text, related: Related(words: related))
-        return TransactionListing.search(all, filter: TransactionFilter(searchText: text), found: found)
-            .topMatches.map(\.note)
+        return TransactionListing.search(
+            all, filter: TransactionFilter(searchText: text), found: found, showsNonExact: true
+        ).topMatches.map(\.note)
     }
 
     private func found(
@@ -118,6 +119,36 @@ struct SearchIndexTests {
         #expect(topMatches("lunch", among: all).isEmpty)
         // Every one found by the same typo: the best are the newest, as the list by day already shows them.
         #expect(topMatches("lunhc", among: all).isEmpty)
+    }
+
+    @Test func listsOnlyWhatWasTypedWithNonExactMatchesOff() throws {
+        let all = [record("earbuds", day: 2), record("headphones", day: 1)]
+        try context.save()
+        let related = Related(words: ["headphones": ["earbud"]])
+        let found = SearchIndex(SearchDocument.of(all)).hits(for: "headphones", related: related)
+        let filter = TransactionFilter(searchText: "headphones")
+
+        let typed = TransactionListing.search(all, filter: filter, found: found, showsNonExact: false)
+        let everything = TransactionListing.search(all, filter: filter, found: found)
+
+        #expect(typed.transactions.map(\.note) == ["headphones"])
+        #expect(typed.nonExactMatches == 1)
+        #expect(typed.topMatches.isEmpty)
+        #expect(everything.transactions.map(\.note) == ["earbuds", "headphones"])
+        #expect(everything.nonExactMatches == 1)
+    }
+
+    @Test func listsNonExactMatchesAnywayWhenNothingHoldsWhatWasTyped() throws {
+        let all = [record("headphones")]
+        try context.save()
+        let found = SearchIndex(SearchDocument.of(all)).hits(for: "headphnes")
+
+        let listing = TransactionListing.search(
+            all, filter: TransactionFilter(searchText: "headphnes"), found: found, showsNonExact: false
+        )
+
+        #expect(listing.transactions.map(\.note) == ["headphones"])
+        #expect(listing.nonExactMatches == 0)
     }
 
     @Test func keepsInStepWithChangesAndRemovals() throws {
