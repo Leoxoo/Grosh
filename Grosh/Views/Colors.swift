@@ -107,6 +107,17 @@ extension ShapeStyle where Self == Color {
     static var comparison: Color { .gray }
 }
 
+extension DifferenceVerdict {
+    /// The Difference's tint in the Month graph's shading and popup: green where it is better for the tab and red where it
+    /// is worse, the colors of money coming in and going out.
+    var color: Color {
+        switch self {
+        case .better: SpentOrIncome.income.color
+        case .worse: SpentOrIncome.spent.color
+        }
+    }
+}
+
 // MARK: - Palette
 
 extension PaletteColor {

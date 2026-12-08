@@ -5,41 +5,48 @@ import SwiftUI
 /// one is flipped, and so do Home's Month graph and the Income and Spent details' comparison card
 /// (``MonthGraphDisplay``). "vs last year" stays on the card, so it isn't here.
 struct MonthGraphSettingsView: View {
-    @AppStorage(AppSettings.showsDifferenceShading) private var showsDifferenceShading
-    @AppStorage(AppSettings.showsDifferenceInPopup) private var showsDifferenceInPopup
-    @AppStorage(AppSettings.showsScheduledLine) private var showsScheduledLine
+    private let switches = MonthGraphSwitches()
     @AppStorage(AppSettings.currencyCode) private var currencyCode
     @Environment(\.today) private var today
 
     /// The preview's tab, its own rather than Home's.
     @State private var side = SpentOrIncome.spent
+    /// The made-up month, made once for the month it is and the user's currency rather than on every draw, such as each
+    /// flip of a switch or move of the marker.
+    @State private var keptSample = DrawingCache<SampleKey, MonthGraphSample>()
 
     var body: some View {
-        let sample = MonthGraphSample(month: CalendarMonth(today), currencyCode: currencyCode)
+        let sample = self.sample
         Form {
             Section {
                 MonthGraphCard(spent: sample.spent, income: sample.income, side: $side, comparesWithLastYear: nil)
-                    .environment(\.monthGraphDisplay, display)
+                    .environment(\.monthGraphDisplay, switches.display)
             } footer: {
                 Text(Strings.MonthGraphSettings.previewFooter)
             }
 
             Section {
-                Toggle(Strings.MonthGraphSettings.shadeTheDifference, isOn: $showsDifferenceShading)
-                Toggle(Strings.MonthGraphSettings.differenceInThePopup, isOn: $showsDifferenceInPopup)
-                Toggle(Strings.MonthGraphSettings.scheduledPaymentsLine, isOn: $showsScheduledLine)
+                Toggle(Strings.MonthGraphSettings.shadeTheDifference, isOn: switches.$showsDifferenceShading)
+                Toggle(Strings.MonthGraphSettings.differenceInThePopup, isOn: switches.$showsDifferenceInPopup)
+                Toggle(Strings.MonthGraphSettings.scheduledPaymentsLine, isOn: switches.$showsScheduledLine)
             }
         }
         .formStyle(.grouped)
         .navigationTitle(Strings.MonthGraphSettings.monthGraph)
     }
 
-    /// What the switches have the Month graph draw, which the preview shows.
-    private var display: MonthGraphDisplay {
-        MonthGraphDisplay(
-            showsDifferenceShading: showsDifferenceShading, showsDifferenceInPopup: showsDifferenceInPopup,
-            showsScheduledLine: showsScheduledLine
-        )
+    /// The made-up month for this month and the user's currency.
+    private var sample: MonthGraphSample {
+        let key = SampleKey(month: CalendarMonth(today), currencyCode: currencyCode)
+        return keptSample.value(for: key) {
+            MonthGraphSample(month: key.month, currencyCode: key.currencyCode)
+        }
+    }
+
+    /// What the made-up month is made from.
+    private struct SampleKey: Equatable {
+        let month: CalendarMonth
+        let currencyCode: String
     }
 }
 

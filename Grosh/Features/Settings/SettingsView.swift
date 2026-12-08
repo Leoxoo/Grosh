@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Account → Settings: the app's preferences, one section each. It is shown on every device and Currency, then the Month
-/// graph's page, are always its first section, so it is never empty; a section only some devices offer, such as Sounds & Haptics, sits below it.
+/// Account → Settings: the app's preferences, one section each. It is shown on every device, and its first section, Currency
+/// and the Month graph's page, is on every device too, so it is never empty; a section only some devices offer, such as
+/// Sounds & Haptics, sits below it.
 /// The last section names the Catalog version of the rewards catalog the app ships, and when it was updated.
 struct SettingsView: View {
     @AppStorage(AppSettings.currencyCode) private var currencyCode

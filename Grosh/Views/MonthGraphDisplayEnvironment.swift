@@ -16,19 +16,27 @@ extension View {
     }
 }
 
+/// Settings → Month graph's switches as the app's settings keep them, which a view holding them redraws with whenever
+/// one is flipped. The settings page flips them; ``display`` is what they have the Month graph draw.
+struct MonthGraphSwitches: DynamicProperty {
+    @AppStorage(AppSettings.showsDifferenceShading) var showsDifferenceShading
+    @AppStorage(AppSettings.showsDifferenceInPopup) var showsDifferenceInPopup
+    @AppStorage(AppSettings.showsScheduledLine) var showsScheduledLine
+
+    /// What the switches have the Month graph draw.
+    var display: MonthGraphDisplay {
+        MonthGraphDisplay(
+            showsDifferenceShading: showsDifferenceShading, showsDifferenceInPopup: showsDifferenceInPopup,
+            showsScheduledLine: showsScheduledLine
+        )
+    }
+}
+
 /// Reads Settings → Month graph's switches into ``SwiftUI/EnvironmentValues/monthGraphDisplay``.
 private struct MonthGraphDisplayFromSettings: ViewModifier {
-    @AppStorage(AppSettings.showsDifferenceShading) private var showsDifferenceShading
-    @AppStorage(AppSettings.showsDifferenceInPopup) private var showsDifferenceInPopup
-    @AppStorage(AppSettings.showsScheduledLine) private var showsScheduledLine
+    private let switches = MonthGraphSwitches()
 
     func body(content: Content) -> some View {
-        content.environment(
-            \.monthGraphDisplay,
-            MonthGraphDisplay(
-                showsDifferenceShading: showsDifferenceShading, showsDifferenceInPopup: showsDifferenceInPopup,
-                showsScheduledLine: showsScheduledLine
-            )
-        )
+        content.environment(\.monthGraphDisplay, switches.display)
     }
 }
