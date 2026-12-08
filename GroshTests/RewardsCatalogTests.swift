@@ -82,4 +82,24 @@ struct RewardsCatalogTests {
         #expect(catalog.search("credit savory").isEmpty)
         #expect(catalog.search("  ").map(\.id) == ["test-voyager-points", "test-old-miles", "test-savory-cash"])
     }
+
+    @Test func searchFindsABankByItsShortName() throws {
+        let catalog = try RewardsCatalog.bundled()
+        let amex = catalog.cards.filter { $0.issuer == "American Express" }.map(\.id).sorted()
+
+        #expect(catalog.search("amex").map(\.id).sorted() == amex)
+        #expect(catalog.search("AmEx").map(\.id).sorted() == amex)
+        #expect(catalog.search("bofa").allSatisfy { $0.issuer == "Bank of America" })
+        #expect(!catalog.search("bofa").isEmpty)
+        #expect(!catalog.search("wf").isEmpty && catalog.search("wf").allSatisfy { $0.issuer == "Wells Fargo" })
+        #expect(catalog.search("amex gold").allSatisfy { $0.issuer == "American Express" && $0.name.contains("Gold") })
+        #expect(!catalog.search("amex gold").isEmpty)
+    }
+
+    @Test func searchFindsACardByItsInitials() throws {
+        let catalog = try RewardsCatalog.bundled()
+
+        #expect(catalog.search("bcp").map(\.name).contains("Blue Cash Preferred"))
+        #expect(catalog.search("bbp").map(\.name).contains("Blue Business Plus"))
+    }
 }
