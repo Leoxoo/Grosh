@@ -24,6 +24,23 @@ nonisolated struct Money: Hashable, Sendable, Codable {
     }
 }
 
+nonisolated extension Money {
+    /// The amount with its sign always shown: "+$12.76", "-$4.50". Zero has no sign. Without cents it is rounded to
+    /// whole units, half away from zero, "+$108", as the Month graph's popup writes the Difference where it is narrow;
+    /// an amount that rounds to zero has no sign either.
+    func signedFormatted(showsCents: Bool = true, locale: Locale = .current) -> String {
+        var amount = decimalValue
+        var style = Decimal.FormatStyle.Currency(code: currencyCode).locale(locale)
+        if !showsCents {
+            var rounded = Decimal()
+            NSDecimalRound(&rounded, &amount, 0, .plain)
+            amount = rounded
+            style = style.precision(.fractionLength(0))
+        }
+        return amount.formatted(amount == 0 ? style : style.sign(strategy: .always()))
+    }
+}
+
 nonisolated extension Sequence where Element == Money {
     /// The amounts added up per currency, one total for each, by currency code. A currency is never added to another,
     /// and one that adds up to nothing is left out.
