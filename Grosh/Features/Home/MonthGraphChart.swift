@@ -103,7 +103,16 @@ struct MonthGraphChart: View {
         .frame(height: 150)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // Room for the longest popup, so the plot stays put as the marker moves.
-        .padding(.top, popupHeight + occurrenceHeight * CGFloat(display.showsScheduledLine ? graph.mostScheduledOnADay : 0))
+        .padding(.top, popupHeight + occurrenceHeight * CGFloat(extraPopupRows))
+    }
+
+    /// The most caption rows the popup adds to its date, total and gray line's rows on any day: what is scheduled, while
+    /// the dotted line is drawn, and the Difference's own row, while Difference style puts it there.
+    private var extraPopupRows: Int {
+        let scheduled = display.showsScheduledLine ? graph.mostScheduledOnADay : 0
+        let differenceRow = display.showsDifferenceInPopup && display.differencePlacement == .ownRow
+            && graph.comparisonLine != nil ? 1 : 0
+        return scheduled + differenceRow
     }
 
     /// The dotted line, or `nil` while Settings → Month graph hides it.
