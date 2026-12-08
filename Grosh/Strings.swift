@@ -991,6 +991,18 @@ nonisolated enum Strings {
         static let budgetsMessage: LocalizedStringResource = "Set a spending limit for a category and see how much is left each month."
     }
 
+    /// Settings → Month graph: its switches, and the made-up schedules of its preview.
+    enum MonthGraphSettings {
+        static let monthGraph: LocalizedStringResource = "Month graph"
+        static let shadeTheDifference: LocalizedStringResource = "Shade the difference"
+        static let differenceInThePopup: LocalizedStringResource = "Difference in the popup"
+        static let scheduledPaymentsLine: LocalizedStringResource = "Scheduled payments line"
+        static let previewFooter: LocalizedStringResource = "A made-up month. These settings apply to the Month graph on Home and to the comparison in Income and Spent details."
+        static let internet: LocalizedStringResource = "Internet"
+        static let gym: LocalizedStringResource = "Gym"
+        static let salary: LocalizedStringResource = "Salary"
+    }
+
     /// Choosing and cropping a Card's image or a category's icon.
     enum Photos {
         static let zoom: LocalizedStringResource = "Zoom"

@@ -161,14 +161,16 @@ private struct HomeMonthGraphCard: View {
 }
 
 /// The Month graph's card, the rows of a list section: a Spent tab and an Income tab, each naming its month's total so
-/// far, then the chart of the tab shown and the legend under it with the "vs last year" switch. It draws the graphs as
-/// given, and keeps the day the user left the marker on, whichever tab is shown.
+/// far, then the chart of the tab shown and the legend under it with the "vs last year" switch, where it has one. It
+/// draws the graphs as given, and keeps the day the user left the marker on, whichever tab is shown. Home shows it, and
+/// so does Settings → Month graph's preview.
 struct MonthGraphCard: View {
     let spent: MonthGraph
     let income: MonthGraph
     @Binding var side: SpentOrIncome
-    /// Whether the "vs last year" switch, which both tabs share, is on.
-    @Binding var comparesWithLastYear: Bool
+    /// Whether the "vs last year" switch, which both tabs share, is on, or `nil` for a card without the switch: Settings'
+    /// preview.
+    let comparesWithLastYear: Binding<Bool>?
 
     /// The day the user last moved the marker to, or `nil` until they move it.
     @State private var scrubbedDay: CalendarDay?
@@ -180,7 +182,7 @@ struct MonthGraphCard: View {
                 tab(income)
             }
             MonthGraphChart(graph: graph, selection: selection)
-            MonthGraphLegend(graph: graph, comparesWithLastYear: $comparesWithLastYear)
+            MonthGraphLegend(graph: graph, comparesWithLastYear: comparesWithLastYear)
                 // Clear of the day numbers under the chart.
                 .padding(.top, 8)
         }
