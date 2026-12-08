@@ -237,7 +237,7 @@ class OverviewTests(AppCase):
         self.assertEqual((rows["bank-a"]["fetch"]["hasPage"], rows["bank-a"]["pending"], rows["bank-a"]["extract"]), (True, True, None))
         self.assertEqual((rows["bank-b"]["fetch"]["status"], rows["bank-b"]["pending"]), ("never", False))
 
-    def test_a_card_is_pending_until_extracted_with_the_chosen_model(self):
+    def test_a_card_is_pending_until_extracted_and_a_new_model_does_not_make_it_pending_again(self):
         self.give_page("bank-a")
         self.app.save_settings({"model": "good-model"})
         self.app.start_job({"kind": "extract", "which": "pending"})
@@ -246,7 +246,7 @@ class OverviewTests(AppCase):
         self.assertEqual((row["pending"], row["extract"]["status"], row["extract"]["rules"]), (False, "ok", 1))
         self.app.save_settings({"model": "other-model"})
         row = next(r for r in self.app.overview()["cards"] if r["id"] == "bank-a")
-        self.assertTrue(row["pending"])  # same page, different model
+        self.assertFalse(row["pending"])  # same page, different model: redoing it is a person's choice
 
     def test_a_changed_calendar_page_makes_a_card_pending_again(self):
         self.give_page("bank-a")
@@ -266,6 +266,23 @@ class OverviewTests(AppCase):
         self.wait()
         row = next(r for r in self.app.overview()["cards"] if r["id"] == "bank-a")
         self.assertFalse(row["pending"])  # the job picked it up too
+
+    def test_a_failed_extraction_needs_extracting_but_is_not_out_of_date(self):
+        self.give_page("bank-a")
+        self.app.save_settings({"model": "good-model"})
+        self.use(replies=["not json"])
+        self.app.start_job({"kind": "extract", "which": "pending"})
+        self.wait()
+        overview = self.app.overview()
+        row = next(r for r in overview["cards"] if r["id"] == "bank-a")
+        self.assertEqual((row["pending"], row["outOfDate"], overview["summary"]["outOfDate"]), (True, False, 0))
+        self.give_page("bank-a", PAGE_TEXT.replace("3%", "4%"))
+        self.use()
+        self.app.start_job({"kind": "extract", "which": "pending"})
+        self.wait()
+        self.give_page("bank-a", PAGE_TEXT)  # its rates changed back since it was read
+        row = next(r for r in self.app.overview()["cards"] if r["id"] == "bank-a")
+        self.assertEqual((row["pending"], row["outOfDate"]), (True, True))
 
     def test_a_card_with_a_page_and_no_candidate_is_pending_and_the_summary_counts(self):
         self.give_page("bank-a")
@@ -445,6 +462,47 @@ class JobTests(AppCase):
         done = self.wait()
         self.assertEqual((done["state"], done["done"], done["counts"]), ("done", 3, {"new": 3}))
         self.assertEqual(len(json.loads(self.paths.state.read_text())), 3)
+
+    def test_check_for_changes_reads_every_page_and_opencard_and_extracts_nothing(self):
+        body = "<html><body>" + "".join(f"<p>Earn {n}% back on category {n} every month.</p>" for n in range(1, 30)) + "</body></html>"
+        record = {"card_id": "their-savor", "name": "Bank Savor Rewards Card", "issuer": "Bank", "last_updated": "2026-12-05"}
+        answers = {"https://opencardai.com/robots.txt": "User-agent: *\nAllow: /\n",
+                   "https://opencardai.com/sitemap.xml": "<url><loc>https://opencardai.com/en/cards/their-savor</loc><lastmod>2026-12-05</lastmod></url>",
+                   "https://opencardai.com/api/public/cards/their-savor": json.dumps({"card": record})}
+
+        def get(url, headers):
+            if url in answers:
+                return fetch.Response(200, {}, answers[url].encode(), url)
+            if url.endswith("/robots.txt"):
+                return fetch.Response(404, {}, b"", url)
+            return fetch.Response(200, {"content-type": "text/html"}, body.encode(), url)
+
+        self.app.http_get = get
+        self.app.start_job({"kind": "check", "which": "all"})
+        done = self.wait()
+        self.assertEqual((done["state"], done["counts"]), ("done", {"new": 3, "updated": 1}))
+        self.assertEqual(len(json.loads(self.paths.state.read_text())), 3)
+        self.assertTrue((self.paths.opencard / "their-savor.json").exists())
+        self.assertFalse(self.paths.candidates.exists())  # nothing extracted: that is a person's choice
+        text = "\n".join(line["text"] for line in done["log"])
+        self.assertIn("3 card(s) not extracted yet, 0 out of date", text)
+        # OpenCard is read first, so what it updated since our last read is said before our pages clear it
+        self.assertIn("OpenCard had updated 1 card(s) since we last read our page: Savor Rewards (new)", text)
+        self.assertLess(text.index("OpenCard: 1 updated"), text.index("Savor Rewards"))
+
+    def test_check_for_changes_goes_on_when_opencard_breaks_off(self):
+        import http.client
+
+        def get(url, headers):
+            if "opencardai.com" in url:
+                raise http.client.IncompleteRead(b"")
+            return fetch.Response(404, {}, b"", url)
+
+        self.app.http_get = get
+        self.app.start_job({"kind": "check", "which": "all"})
+        done = self.wait()
+        self.assertEqual(done["state"], "done")
+        self.assertTrue(any(line["level"] == "warn" and "OpenCard not read" in line["text"] for line in done["log"]))
 
     def test_fetch_can_be_stopped(self):
         def get(url, headers):
@@ -1280,6 +1338,21 @@ class OpenCardTests(AppCase):
         beside = self.app.card_detail("bank-a")["opencard"]
         self.assertEqual([(r["category"], r["agrees"]) for r in beside["rows"]], [("Dining", True), ("Other", False)])
         self.assertEqual((beside["url"], beside["onlyOurs"]), (self.RECORD["url"], []))
+
+    def test_a_card_opencard_updated_after_we_last_read_its_page_says_so(self):
+        (self.paths.opencard / "their-savor.json").write_text(json.dumps({**self.RECORD, "last_updated": "2026-12-05T09:00:00.000Z"}))
+        dates = self.paths.cache / fetch.READ_DATES_FILE
+
+        def updated() -> tuple:
+            overview = self.app.overview()
+            rows = {c["id"]: c["opencardUpdated"] for c in overview["cards"]}
+            return rows["bank-a"], rows["bank-b"], overview["summary"]["opencardUpdated"]
+
+        self.assertEqual(updated(), ("2026-12-05", None, 1))  # never read here: a reason to read it
+        dates.write_text(json.dumps({"bank-a": "2026-12-05T08:00:00+00:00"}))
+        self.assertEqual(updated(), ("2026-12-05", None, 1))
+        dates.write_text(json.dumps({"bank-a": "2026-12-05T04:00:00-06:00"}))  # 10:00 UTC: after their update
+        self.assertEqual(updated(), (None, None, 0))
 
     def test_a_rule_a_person_rejected_isnt_ours(self):
         key = self.app.card_detail("bank-a")["review"]["rules"][0]["key"]

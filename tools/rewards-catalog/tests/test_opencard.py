@@ -154,6 +154,38 @@ class FetchTests(unittest.TestCase):
         self.run_fetch(force=True)
         self.assertIn("https://opencardai.com/api/public/cards/a-card", self.asked)
 
+    def dated(self, lastmod: str, last_updated: str) -> None:
+        """The sitemap dates a-card's page, and its record says when OpenCard last updated it."""
+        self.answers["https://opencardai.com/sitemap.xml"] = (200, (
+            "<urlset><url><loc>https://opencardai.com/en/cards/a-card</loc>"
+            '<xhtml:link rel="alternate" hreflang="en" href="https://opencardai.com/en/cards/a-card" />'
+            f"<lastmod>{lastmod}</lastmod><changefreq>weekly</changefreq></url></urlset>"))
+        self.answers["https://opencardai.com/api/public/cards/a-card"] = (200, json.dumps({"card": {"card_id": "a-card", "last_updated": last_updated}}))
+
+    def test_reads_again_only_the_records_the_sitemap_dates_after_ours(self):
+        self.dated("2026-12-01T00:00:00.000Z", "2026-12-01")
+        self.assertEqual(self.run_fetch()["updated"], ["a-card"])  # new to us
+        self.asked.clear()
+        done = self.run_fetch(now=lambda: 10 ** 10)  # long after: age alone is no reason
+        self.assertEqual((done["kept"], done["updated"]), (1, []))
+        self.assertNotIn("https://opencardai.com/api/public/cards/a-card", self.asked)
+        self.dated("2026-07-01T00:00:00.000Z", "2026-06-30T20:55:00.000-07:00")  # the same day, written in two time zones
+        self.run_fetch(force=True)
+        self.asked.clear()
+        self.assertEqual(self.run_fetch()["kept"], 1)
+        self.dated("2026-12-05T00:00:00.000Z", "2026-12-05")
+        done = self.run_fetch()
+        self.assertEqual((done["fetched"], done["updated"]), (1, ["a-card"]))
+        self.assertEqual(opencard.load_records(self.cache)["a-card"]["last_updated"], "2026-12-05")
+
+    def test_updated_after_our_read_goes_by_the_moment_whatever_the_time_zone(self):
+        record = {"last_updated": "2026-12-08T01:00:00.000Z"}
+        self.assertEqual(opencard.updated_after(record, None), "2026-12-08")  # never read here
+        self.assertEqual(opencard.updated_after(record, "2026-12-07T09:00:00-08:00"), "2026-12-08")
+        self.assertIsNone(opencard.updated_after(record, "2026-12-07T18:00:00-08:00"))  # 02:00 UTC on the 8th: after their update
+        self.assertEqual(opencard.updated_after({"last_updated": "2026-12-07T15:00:00Z"}, "2026-12-07T09:00:00+00:00"), "2026-12-07")  # later the same day
+        self.assertIsNone(opencard.updated_after({}, None))
+
     def test_stops_when_asked_and_refuses_what_robots_txt_forbids(self):
         self.assertEqual(self.run_fetch(stopped=lambda: True)["fetched"], 0)
         self.answers["https://opencardai.com/robots.txt"] = (200, "User-agent: *\nDisallow: /api/\n")

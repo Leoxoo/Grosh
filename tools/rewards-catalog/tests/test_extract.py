@@ -1350,10 +1350,106 @@ class RedirectedPageTests(unittest.TestCase):
             path = Path(tmp) / "c.json"
             old = {"status": "ok", "pageHash": "h", "model": "m", "promptVersion": extract.PROMPT_VERSION}
             fetch.write_json(path, old)
-            self.assertTrue(extract.up_to_date(path, "h", "m"))
-            self.assertFalse(extract.up_to_date(path, "h", "m", self.ENTRY))  # its rules were another card's
+            self.assertTrue(extract.up_to_date(path, {"hash": "h"}))
+            self.assertFalse(extract.up_to_date(path, {**self.ENTRY, "hash": "h"}))  # its rules were another card's
             fetch.write_json(path, extract.redirected_candidate(CARD, self.ENTRY, "h", "other-model"))
-            self.assertTrue(extract.up_to_date(path, "h", "m", self.ENTRY))  # whatever the model
+            self.assertTrue(extract.up_to_date(path, {**self.ENTRY, "hash": "h"}))
+
+
+class OutOfDateTests(unittest.TestCase):
+    """A card is extracted again only when the text a model reads of its pages changed: not for the rest of the page,
+    and not for a new model or prompt, which a person asks for by redoing cards."""
+
+    PAGE = "Home\nCards\nHelp\nSavor Rewards\nEarn 3% cash back on dining.\nEarn 1% cash back on all other purchases."
+
+    def setUp(self) -> None:
+        import tempfile
+        from pathlib import Path
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache, self.asked, self.state = Path(tmp.name), [], {}
+        (self.cache / CARD["id"]).mkdir()
+
+    def save_page(self, text: str) -> None:
+        (self.cache / CARD["id"] / "latest.txt").write_text(text)
+        self.state[CARD["id"]] = {"hash": fetch.text_hash(text), "readingHash": fetch.text_reading_hash(text)}
+
+    def run_cards(self, model: str = "m") -> int:
+        """Extract the card unless it is up to date; how many times the model was asked."""
+        def urlopen(request, timeout):
+            self.asked.append(model)
+            return io.BytesIO(json.dumps({"choices": [{"message": {"content": json.dumps({"cardConditions": [], "rules": []})}}],
+                                          "usage": {}}).encode())
+        before = len(self.asked)
+        extract.process_cards([CARD], state=self.state, client=extract.ChatServer("http://x", model, urlopen=urlopen),
+                              chunk_chars=12000, force=False, cache=self.cache, candidates=self.cache / "c", emit=lambda event: None,
+                              follow_up=False)
+        return len(self.asked) - before
+
+    def candidate(self) -> dict:
+        return json.loads((self.cache / "c" / f"{CARD['id']}.json").read_text())
+
+    def test_only_a_change_to_what_the_model_reads_makes_a_card_out_of_date(self):
+        self.save_page(self.PAGE)
+        self.assertGreater(self.run_cards(), 0)
+        self.assertEqual(self.run_cards(), 0)
+        self.save_page(self.PAGE.replace("Home", "Start"))  # the menu changed
+        self.assertEqual(self.run_cards(), 0)
+        self.assertEqual(self.run_cards(model="newer"), 0)  # a new model is no reason
+        self.save_page(self.PAGE.replace("3%", "4%"))
+        self.assertGreater(self.run_cards(), 0)
+
+    def test_an_extraction_from_before_readings_were_kept_stays_current_while_its_page_does(self):
+        self.save_page(self.PAGE)
+        entry = self.state[CARD["id"]]
+        fetch.write_json(self.cache / "c" / f"{CARD['id']}.json", {"status": "ok", "pageHash": entry["hash"], "model": "m", "promptVersion": "1"})
+        self.assertEqual(self.run_cards(), 0)
+        self.assertEqual(self.candidate()["readingHash"], entry["readingHash"])  # noted, so a later menu change isn't a change
+        self.save_page(self.PAGE.replace("Home", "Start"))
+        self.assertEqual(self.run_cards(), 0)
+
+    def test_an_extraction_from_before_readings_were_kept_whose_page_changed_is_out_of_date(self):
+        self.save_page(self.PAGE)
+        fetch.write_json(self.cache / "c" / f"{CARD['id']}.json", {"status": "ok", "pageHash": "older", "model": "m", "promptVersion": "1"})
+        self.assertGreater(self.run_cards(), 0)
+        self.assertEqual(self.candidate()["readingHash"], self.state[CARD["id"]]["readingHash"])
+
+    def test_a_redirected_card_stays_done_when_only_the_listings_menu_changes(self):
+        self.save_page(self.PAGE)
+        redirect = {"url": "https://x.test/cards/card/savor/", "finalUrl": "https://x.test/cards/"}
+        self.state[CARD["id"]].update(redirect)
+        self.run_cards()
+        self.assertEqual(self.candidate()["status"], "wrong-page")
+        self.save_page(self.PAGE.replace("Home", "Start"))
+        self.state[CARD["id"]].update(redirect)
+        self.assertTrue(extract.up_to_date(self.cache / "c" / f"{CARD['id']}.json", self.state[CARD["id"]]))
+
+    def test_a_failed_extraction_is_to_do_again_but_not_out_of_date(self):
+        self.save_page(self.PAGE)
+        self.run_cards()
+        entry = self.state[CARD["id"]]
+        self.assertFalse(extract.out_of_date(self.candidate(), entry))
+        self.assertFalse(extract.out_of_date({**self.candidate(), "status": "failed"}, entry))
+        self.assertTrue(extract.out_of_date({**self.candidate(), "readingHash": "older"}, entry))
+        self.assertFalse(extract.out_of_date(None, entry))  # never extracted: that is not being out of date
+
+    def test_readings_are_noted_on_old_extractions_before_their_pages_change(self):
+        self.save_page(self.PAGE)
+        entry = self.state[CARD["id"]]
+        reading = entry.pop("readingHash")  # fetched, and extracted, before readings were kept
+        path = self.cache / "c" / f"{CARD['id']}.json"
+        fetch.write_json(path, {"status": "ok", "pageHash": entry["hash"], "model": "m", "promptVersion": "1"})
+        self.assertEqual(extract.note_readings([CARD], self.state, self.cache, self.cache / "c"), 1)
+        self.assertEqual(self.candidate()["readingHash"], reading)
+        self.save_page(self.PAGE.replace("Home", "Start"))  # then the menu changed
+        self.assertTrue(extract.up_to_date(path, self.state[CARD["id"]]))
+        self.assertEqual(extract.note_readings([CARD], self.state, self.cache, self.cache / "c"), 0)
+
+    def test_a_failed_extraction_is_tried_again(self):
+        self.save_page(self.PAGE)
+        self.run_cards()
+        fetch.write_json(self.cache / "c" / f"{CARD['id']}.json", {**self.candidate(), "status": "failed"})
+        self.assertGreater(self.run_cards(), 0)
 
 
 class VouchedRuleTests(unittest.TestCase):

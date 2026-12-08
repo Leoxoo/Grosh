@@ -1807,17 +1807,56 @@ def redirected_candidate(card: dict, entry: dict, page_hash: str | None, model: 
     return candidate
 
 
-def up_to_date(path: Path, page_hash: str, model: str, entry: dict | None = None) -> bool:
-    """Whether a card's saved candidate is for this page, model and prompt. A card whose page redirected up to a listing
-    is up to date only once its candidate says "wrong-page" (redirected_candidate), whatever the model."""
-    previous = fetch.read_json(path, None)
-    if entry and fetch.redirected_up(entry):
-        return bool(previous and previous.get("status") == "wrong-page" and previous.get("pageHash") == page_hash)
-    return bool(
-        previous
-        and previous.get("status") != "failed"
-        and (previous.get("pageHash"), previous.get("model"), previous.get("promptVersion")) == (page_hash, model, PROMPT_VERSION)
-    )
+def read_from_current_pages(candidate: dict | None, entry: dict) -> bool:
+    """Whether a saved candidate was read from the text a model would read of the card's pages now (fetch.reading_hash).
+    A change elsewhere on a page (menus, scripts' text) leaves it current, and so does a new model or prompt: running one on
+    an unchanged page is a person's choice (force), since it would only reword rules a person may have decided on. A
+    candidate saved before readings were kept is current while its pages are exactly as they were."""
+    if not candidate:
+        return False
+    reading = fetch.reading_hash(entry)
+    if reading and candidate.get("readingHash"):
+        return candidate["readingHash"] == reading
+    return candidate.get("pageHash") == fetch.pages_hash(entry)
+
+
+def current(candidate: dict | None, entry: dict) -> bool:
+    """Whether a card's saved candidate needs no extracting: it didn't fail and was read from its pages as they are now
+    (read_from_current_pages). One that didn't fail and isn't current is Out of date. A card whose page redirected up to a
+    listing is current only once its candidate says "wrong-page" (redirected_candidate)."""
+    if not candidate or not read_from_current_pages(candidate, entry):
+        return False
+    if fetch.redirected_up(entry):
+        return candidate.get("status") == "wrong-page"
+    return candidate.get("status") != "failed"
+
+
+def up_to_date(path: Path, entry: dict) -> bool:
+    """Whether the candidate saved at `path` is current (current)."""
+    return current(fetch.read_json(path, None), entry)
+
+
+def out_of_date(candidate: dict | None, entry: dict) -> bool:
+    """Whether a card's rules were read from text a model would no longer read on its pages: it has a candidate that didn't
+    fail and isn't current. A failed extraction is a card to extract again, but not Out of date."""
+    return bool(candidate) and candidate.get("status") != "failed" and not current(candidate, entry)
+
+
+def note_readings(cards: list[dict], state: dict, cache: Path, candidates: Path) -> int:
+    """Note the reading (fetch.reading_hash) on each candidate saved before readings were kept whose pages are still the
+    ones it was read from, so a later change elsewhere on a page doesn't make it Out of date. Run before pages are
+    fetched again: after, the pages it was read from may be gone. Returns how many were noted."""
+    noted = 0
+    for card in cards:
+        path = candidates / f"{card['id']}.json"
+        candidate, entry = fetch.read_json(path, None), state.get(card["id"], {})
+        if not candidate or candidate.get("readingHash") or candidate.get("pageHash") != fetch.pages_hash(entry):
+            continue
+        reading = fetch.saved_reading_hash(card["id"], entry, cache)
+        if reading:
+            fetch.write_json(path, {**candidate, "readingHash": reading})
+            noted += 1
+    return noted
 
 
 class ServerProblem(Exception):
@@ -1884,18 +1923,23 @@ def process_cards(
         if should_stop and should_stop():
             raise Stopped
         base = {"index": number, "total": len(chosen), "id": card["id"], "name": card["name"]}
-        page_hash = fetch.pages_hash(state.get(card["id"], {}))
+        entry = state.get(card["id"], {})
+        page_hash, reading = fetch.pages_hash(entry), fetch.reading_hash(entry)
         text = (cache / card["id"] / "latest.txt").read_text(encoding="utf-8") if has_page(card, state, cache) else None
         calendar = fetch.saved_calendar(card, cache)
         path = candidates / f"{card['id']}.json"
-        redirected = redirected_candidate(card, state.get(card["id"], {}), page_hash, client.model)
+        redirected = redirected_candidate(card, entry, page_hash, client.model)
         if redirected:
+            redirected["readingHash"] = reading
             emit({"event": "card-start", **base, "kind": "redirected"})
             fetch.write_json(path, redirected)
             counts["wrong-page"] = counts.get("wrong-page", 0) + 1
             emit({"event": "card", **base, "status": "wrong-page", "rules": 0, "rejected": 0, "errors": [], "warnings": [redirected["note"]]})
             continue
-        if not force and up_to_date(path, page_hash, client.model):
+        previous = fetch.read_json(path, None)
+        if not force and current(previous, entry):
+            if reading and not previous.get("readingHash"):  # read before readings were kept: note it, so a menu change isn't a change
+                fetch.write_json(path, {**previous, "readingHash": reading})
             counts["up-to-date"] = counts.get("up-to-date", 0) + 1
             emit({"event": "card", **base, "status": "up-to-date", "rules": None, "rejected": None, "errors": []})
             continue
@@ -1919,7 +1963,8 @@ def process_cards(
             follow_up=follow_up, calendar=calendar,
         )
         candidate["stats"] = summarize_calls(calls)
-        if rotates(fetch.read_json(path, None)):
+        candidate["readingHash"] = reading
+        if rotates(previous):
             candidate["rotated"] = True
         fetch.write_json(path, candidate)
         counts[candidate["status"]] = counts.get(candidate["status"], 0) + 1
@@ -1935,7 +1980,7 @@ def main() -> int:
     parser.add_argument("--only", nargs="+", default=[], metavar="ID")
     parser.add_argument("--issuer", default="")
     parser.add_argument("--limit", type=int)
-    parser.add_argument("--force", action="store_true", help="redo cards whose page, model and prompt are unchanged")
+    parser.add_argument("--force", action="store_true", help="redo cards that aren't out of date: to read them with a new model or prompt")
     saved = fetch.read_json(SAVED_SETTINGS, {})  # what the web page (ui.py) last saved; flags override it
     parser.add_argument("--base-url", default=os.environ.get("LLM_BASE_URL") or os.environ.get("LM_STUDIO_URL") or saved.get("baseUrl", DEFAULT_URL))
     parser.add_argument("--model", default=os.environ.get("LLM_MODEL") or os.environ.get("LM_STUDIO_MODEL") or saved.get("model", DEFAULT_MODEL))

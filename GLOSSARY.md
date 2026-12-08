@@ -309,6 +309,14 @@ _Avoid_: Calendar rule, dated rule
 **Candidate**:
 The Rules read from one card's pages (its own, and its Calendar page if it has one) and not yet reviewed, with the proposals the checks rejected.
 
+**Out of date**:
+A Candidate whose Rules were read from page text that is no longer on its card's pages: the parts a model reads (those stating rates, and the Calendar page) have changed since. Only an Out of date Candidate needs extracting again; a page whose menus or scripts changed doesn't make it one, and neither does a new model or prompt.
+_Avoid_: Stale, changed (a page can change without its Candidate being Out of date)
+
+**OpenCard**:
+A public site of card data (opencardai.com) that the review compares with our Rules, and whose update to a card is a reason to read that card's page again. It is never shipped in the Rewards catalog and never a reason to extract or publish.
+_Avoid_: Source, reference catalog
+
 **Decision**:
 A person's accept or reject on one Rule, or an accepted fix to it. Only accepted Rules reach the Rewards catalog.
 _Avoid_: Approval, verification
