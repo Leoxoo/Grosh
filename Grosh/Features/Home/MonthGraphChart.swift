@@ -21,6 +21,8 @@ struct MonthGraphChart: View {
     @ScaledMetric(relativeTo: .caption) private var occurrenceHeight: CGFloat = 16
     /// How wide the chart is, which the popup may be no wider than.
     @State private var width = CGFloat.infinity
+    /// How tall the plot is, which places the amounts up its side.
+    @State private var plotHeight: CGFloat = 0
 
     var body: some View {
         let popup = graph.popup(on: selection)
@@ -81,13 +83,15 @@ struct MonthGraphChart: View {
                 }
             }
         }
+        // A line across for each amount (``TotalsAxis``), and all the amounts in the zero line's name, which never comes
+        // or goes (``MonthGraphAmounts``).
         .chartYAxis {
-            AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { value in
+            AxisMarks(position: .trailing, values: TotalsAxis.values(in: totalsDomain)) { _ in
                 AxisGridLine()
+            }
+            AxisMarks(position: .trailing, values: [0.0]) { _ in
                 AxisValueLabel(anchor: .leading) {
-                    if let cents = value.as(Double.self) {
-                        Text(Decimal(Int(cents.rounded())) / 100, format: .number.notation(.compactName))
-                    }
+                    MonthGraphAmounts(plotHeight: plotHeight, domain: totalsDomain)
                 }
             }
         }
@@ -102,6 +106,8 @@ struct MonthGraphChart: View {
                     .fill(.clear)
                     .contentShape(Rectangle())
                     .onScrub { select(atX: $0, proxy: proxy, geometry: geometry) }
+                Color.clear
+                    .onChange(of: proxy.plotFrame.map { geometry[$0].height } ?? 0, initial: true) { plotHeight = $1 }
             }
         }
         // The headline already says the amount so far, and the line's positions mean nothing read aloud.
