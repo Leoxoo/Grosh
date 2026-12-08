@@ -38,6 +38,7 @@ Each step is an activity in the test report. Every screen gets 10 seconds to app
 | `Transactions → scroll` | Three swipes down the list. |
 | `Transactions → open a transaction` | Taps a row between the list's header and the tab bar, and waits for the Transaction screen. |
 | `Transactions → back` | Back to the list. |
+| `Best Card → open` | The Best Card tab and its Dining tile. |
 | `Budgets → open` | The Budgets tab. |
 | `Account → open` | The Account tab. |
 | `Wallets → open` | Account → Wallets. |
@@ -46,12 +47,25 @@ Each step is an activity in the test report. Every screen gets 10 seconds to app
 | `Debts & Loans → open` | Account → Debts & Loans. |
 | `Recently Deleted → open` | Account → Recently Deleted. |
 | `Home → add an Expense` | The + on Home: Expense, 42 on the Keypad, the category Products (found with the category search), the Card Debit when the suggested wallet needs a Card, a note holding the time, then Save. |
-| `Home → see the new Expense` | Scrolls Home to Recent transactions and waits for the row with that note. |
-| `Search → find a payee` | Opens the Transactions tab's search, searches for "Sam" and waits for a "Dinner with Sam". It comes last, so its keyboard stays up and nothing after it taps a tab. |
+| `Search → find the new Expense` | Opens the Transactions tab's search, searches for that note and waits for its row. Found by search, not by swiping the list: XCTest reads every element on each swipe and logs so much in Grosh's process that the system quarantines its log, which fails the log check. |
+| `Search → find a payee` | Deletes the note from the search, searches for "Sam" and waits for a "Dinner with Sam". The searches come last, so their keyboard stays up and nothing after them taps a tab. |
+
+`testBestCard`, beside the walk, launches on the same store and works the Best Card tab. Its Cards have no rewards, so every tile shows 0%.
+
+| Step | What it does |
+| --- | --- |
+| `Launch` | As the walk's. Whichever of the two runs first makes today's store; the other finds it made. |
+| `Best Card → open` | The tab, set to Three Columns first in case a run that stopped half-way left one column, and the Dining and Groceries tiles; not Gas, which a run that stopped in the customize step may have left hidden. |
+| `Best Card → customize` | Searches Customize → Choose Reward Categories for Gas, as an unchecked row is listed below the checked ones, unchecks it and waits for its tile to go, then checks it again and waits for it to come back. A checked tile goes after the other shown ones, so the first run moves Gas to the end and later runs leave it there. A Gas left unchecked by a run that stopped half-way is checked first. |
+| `Best Card → reorder` | Opens Customize → Reorder Reward Categories and checks it lists Gas, a shown tile, and not Hotels, a hidden one. |
+| `Best Card → layout` | Picks One Column in Customize, then Three Columns again, waiting for the Dining tile each time. |
+| `Best Card → open a tile` | Taps Dining, waits for its screen, and goes back. |
+| `Best Card → Location` | Switches to Location, waits for Coming Soon, and switches back. |
+| `Best Card → search` | Searches for "Hotels" and waits for its tile, which the starter tiles leave out, and for Dining's to go. It comes last, as its keyboard covers the tab bar. |
 
 The walk logs each step with `os.Logger`, subsystem `Leoxo.GroshUITests`, category `Steps`: `begin <step>` when it starts and `end <step>` when it ends, at the default level (`notice`), with the step name logged `privacy: .public`. `tools/check-logs` parses exactly these two messages, so keep the wording. It tags logged errors with the step names, so keep them short and stable. A new step is named `<Screen> → <action>`.
 
-The walk finds screens by their navigation bar titles and tabs by their names. Three rows of the Add Transaction form carry accessibility identifiers for it, because their labels change with what is chosen: `TransactionEditor.category`, `TransactionEditor.card` and `TransactionEditor.note`.
+The walk finds screens by their navigation bar titles and tabs by their names. Three rows of the Add Transaction form carry accessibility identifiers for it, because their labels change with what is chosen: `TransactionEditor.category`, `TransactionEditor.card` and `TransactionEditor.note`. Best Card's tiles are `BestCard.tile.<Reward category id>` (`BestCard.tile.dining`), because their labels name the Card shown, Choose Reward Categories' rows `BestCard.choose.<id>`, and Reorder Reward Categories' rows `BestCard.reorder.<id>`.
 
 ## Reading a failure
 

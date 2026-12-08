@@ -17,6 +17,18 @@ struct MoneyTests {
     }
 
     @Test(arguments: [
+        (10759, true, "+$107.59"),
+        (-298405, true, "-$2,984.05"),
+        (10759, false, "+$108"),
+        (-298405, false, "-$2,984"),
+        (0, false, "$0"),
+        (-40, false, "$0"),
+    ])
+    func signsAmountsWithOrWithoutCents(cents: Int, showsCents: Bool, expected: String) {
+        #expect(Money(cents: cents).signedFormatted(showsCents: showsCents, locale: unitedStates) == expected)
+    }
+
+    @Test(arguments: [
         ("12.76", 1276),
         ("-0.81", -81),
         ("10000", 1_000_000),

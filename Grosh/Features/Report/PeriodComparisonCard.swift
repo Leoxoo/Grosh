@@ -4,7 +4,7 @@ import SwiftUI
 /// The comparison card of Income and Spent details, between the totals and the Breakdown | Trend control. Collapsed, it shows
 /// the Average's running total at the same point in the period (today for the current period, the end of a past one) with a
 /// Show button. Shown, it draws the side's running total for the Wallet selector's choice against the gray Average, with
-/// Home's legend, the "vs last year" switch for a month, and a Hide button. Whether it is shown is remembered between launches.
+/// Home's legend, the "vs last year" switch, and a Hide button. Whether it is shown is remembered between launches.
 struct PeriodComparisonCard: View {
     let graph: MonthGraph
     /// Whether the "vs last year" switch, which Home's Month graph shares, is on.
@@ -62,12 +62,14 @@ struct PeriodComparisonCard: View {
         Binding(get: { scrubbedDay ?? graph.defaultSelection }, set: { scrubbedDay = $0 })
     }
 
-    /// What the gray line is called in the card's title: Last year, or the Average with how many periods it takes.
+    /// What the gray line is called in the card's title: Last year, Last week, or the Average with how many periods it takes.
     private var title: String {
         let count = MonthGraphComparison.averagePeriodCount
         switch graph.comparison {
         case .lastYear:
             return String(localized: Strings.Report.comparedToLastYear)
+        case .lastWeek:
+            return String(localized: Strings.Report.comparedToLastWeek)
         case .average:
             switch graph.span.length {
             case .week: return String(localized: Strings.Report.comparedToWeekAverage(count))

@@ -100,10 +100,6 @@
     "reason": "Foundation logs this fault in the app's process when XCTest's automation support copies a query predicate it decoded from the UI test runner. A UI test that only launches Grosh and waits for Home logs it, and the same launch without XCTest does not, so it comes from the test runner's queries, not from Grosh."
   },
   {
-    "pattern": "^\\[Invalid Configuration\\] glassEffect\\(\\) tried to update multiple times per frame\\.$",
-    "reason": "On iOS 27, SwiftUI logs this when the Category picker's search field gets focus inside the Add Transaction sheet. The picker uses a plain .searchable, and the fault still came with both of Grosh's own glass buttons (the + and the period strip's return button) switched to non-glass styles, so the glass is SwiftUI's own search field. A glass button of Grosh's that misbehaves logs the same words, so look again if one is added."
-  },
-  {
     "pattern": "^\\[UIKBFeedbackGenerator\\] <_UIKBFeedbackGenerator: 0x[0-9a-fA-F]+>: (Error: Cannot start engine because it does not exist\\.|Engine is not running\\. Can't play feedback\\.)$",
     "reason": "The system keyboard plays a haptic on each key a test taps, and the simulator has no haptics: the keyboard logs \"Haptics: unsupported\" when it comes up, then these two errors on every key. Tapping a letter on the Category picker's ordinary search keyboard logs them as well as tapping the number pad's digits. Tests that type with typeText press no keys, so they never log it."
   },
@@ -122,5 +118,9 @@
   {
     "pattern": "<compose failure \\[shared UUID\\]>",
     "reason": "log show prints this in place of a message whose text lives in the simulator runtime's shared system libraries when it cannot read them, as on GitHub's xcode-27 image with iOS 27.2. Only system libraries' messages are kept there; Grosh's own messages are in its app binary and still read in full."
+  },
+  {
+    "pattern": "(XCTAS Error: XCTAutomationSupportErrorWrappedAccessibilityError: |Replying with error from attributes request: Error Domain=com\\.apple\\.dt\\.xctest\\.automation-support\\.error Code=11 \")Accessibility error kAXErrorInvalidUIElement from AXUIElementCopyMultipleAttributeValues",
+    "reason": "XCTest's automation support in the app logs this when the UI test's first query after a pushed list goes back (picking a Card) reaches one of that list's cells the accessibility tree already let go. XCTest retries and the query gets its answer; the app logs nothing."
   }
 ]

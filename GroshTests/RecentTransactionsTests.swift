@@ -3,7 +3,7 @@ import SwiftData
 import Testing
 @testable import Grosh
 
-/// Home's Recent transactions.
+/// The latest transactions dated today or earlier (``Grosh/Transaction/recent(limit:asOf:)``).
 @MainActor
 @Suite(.namedInTheLog)
 struct RecentTransactionsTests {

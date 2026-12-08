@@ -207,13 +207,13 @@ The balance at the start and at the end of a period.
 **Future**:
 The period holding every transaction dated after today.
 
-**Lead-in transactions**:
-On a Credit card's statement view, the transactions from the two days before the statement period begins, shown muted because they are not part of it. They never count in the statement total unless the user adds one for the moment they are looking.
+**Nearby transactions**:
+On a Credit card's statement view, the transactions from the two days before the statement period begins and the two days after it ends, listed together under "Around this statement" and shown muted because they are not part of it. They never count in the statement total unless the user adds one for the moment they are looking.
 
 ### Reports
 
 **Month graph**:
-Home's card with a Spent tab and an Income tab, each naming its month's total so far. The tab shown draws the running total of its month as a line beside a gray line to compare it with and, for the current month, a dotted line for what the Recurring transactions will still add. Every month is laid out as 0–100% of its length, so months of different lengths line up. A strip of months above the card, from the month of the first transaction that counts through this month, picks the month both tabs show; it opens on this month.
+Home's card with a Spent tab and an Income tab, each naming its month's total so far. The tab shown draws the running total of its month as a line beside a gray line to compare it with and, for the current month, a dotted line for what the Recurring transactions will still add. Every month is laid out as 0–100% of its length, so months of different lengths line up. A strip of months along the card's top, under a "Reports" header with See reports, from the month of the first transaction that counts through this month, picks the month both tabs show; it opens on this month.
 _Avoid_: Report this month
 
 **Spent**:
@@ -227,13 +227,13 @@ The full-screen summary opened from Home's Month graph: for the Wallet selector'
 Income less Spent for a period: what came in less what went out, not counting transfers, Starting balances, Loan and Debt payments, or anything excluded from report.
 
 **Category report**:
-The Report's card splitting Income and Spent into their parent categories, as donuts: the five largest each get a slice, and the rest share one Everything else slice.
+The Report's card splitting Income and Spent into their parent categories, as donuts. The largest categories the donut has room for each get a slice and an icon on a leg to the middle of it; the rest share one Everything else slice. How many get their own depends on the donut's size: every icon must stay near its slice, and every slice must be clearly wider than its leg.
 
 **Breakdown** / **Trend**:
 The two views of Income or Spent details: Breakdown lists the parent categories with their shares, and Trend bars each Step of the period.
 
 **Everything else**:
-The one slice of a Category report donut that holds every parent category beyond the five largest.
+The one slice of a Category report donut that holds every parent category too small, or too crowded, for a slice of its own. It needs room for its own leg too: while it is too thin, the next smallest category joins it, but never the largest. When everything but the largest is still too thin, it has no icon.
 
 **Step**:
 One bar or row of Net income and Trend: a day, week, month, quarter or year of the period, cut at the period's edges and at today. A Day or Week range splits into days, a Month into weeks, a Quarter or Year into months, and All time or a custom range by its length.
@@ -242,7 +242,16 @@ One bar or row of Net income and Trend: a day, week, month, quarter or year of t
 The gray line a Month graph tab compares its period with unless Last year is on: the mean of the running totals of up to three complete periods of the same length before the period shown. On Home the period is a month; on the Income and Spent details' comparison card it is a week, month, quarter or year. Periods before the one holding the first transaction that counts are left out; a later one with nothing that counts is zero.
 
 **Last year**:
-The gray line a Month graph tab shows in place of the Average while its "vs last year" switch is on: the same month 12 months before the month shown. It is there only when that month holds something that counts for the tab; otherwise the switch is greyed out and the tab shows the Average, keeping the switch as it was. One switch serves both tabs, remembered between launches.
+The gray line a Month graph tab shows in place of the Average while its "vs last year" switch is on: the same month, quarter or year a year before the one shown (Q3 2026 against Q3 2025). It is there only when that period holds something that counts for the tab; otherwise the switch is greyed out and the tab shows the Average, keeping the switch as it was. One switch serves both tabs and every period length, remembered between launches.
+
+**Last week**:
+What Last year is for a week: the week before the one shown. On a week the switch reads "vs last week".
+
+**Difference**:
+How far a Month graph tab's line is over or under its gray line on a day. Over is worse for Spent and better for Income; under is the reverse.
+
+**Difference shading**:
+The tint between a Month graph tab's line and its gray line, through today: red where the Difference is worse, green where it is better, strongest at the line and fading toward the gray line. Where the lines meet there is none.
 
 **Daily average**:
 A period's total divided by the days it covers: through today in the current period, every day of a past one. Income and Spent details show it, except on the Day range.
@@ -250,6 +259,131 @@ A period's total divided by the days it covers: through today in the current per
 **Expected by month end**:
 On the Income and Spent details the same line reads "Expected by week end", "quarter end" or "year end".
 Today's total on a Month graph tab plus what the Recurring transactions still have due through the period's last day: what the month ends at if nothing unscheduled is spent or earned. The graph's projection is not a Scheduled row: it takes every Occurrence left in the month, and changes no balance, report or transaction.
+
+### Rewards catalog
+
+**Rewards catalog**:
+The file of known credit cards and what each earns (`rewards-catalog.json`), built outside the app from issuers' pages and shipped with it. A Card can be linked to a **Catalog card**, one entry in it; the Card stays the user's label.
+_Avoid_: Card database, rewards data
+
+**Catalog version**:
+Which Rewards catalog the app ships, shown as a major number and a minor number with two digits at least: 1.01, 1.02 … 1.99, 1.100. The minor number goes up by one each time the published catalog changes; the major number goes up only when the developer decides, and the minor number then starts again (2.01). It is shown under the list of catalog cards and in Settings.
+_Avoid_: Format version (that is the file's shape, which an older app may not read), catalog date
+
+**Bank color**:
+A bank's brand color, kept by the Rewards catalog for each bank that has cards in it (American Express blue, Bank of America red). A bank without one is gray.
+_Avoid_: Brand color, issuer color
+
+**Catalog color**:
+A Catalog card's color: the main color of its card art, as a person reviewed it, or else its bank's Bank color. Choosing a catalog card shows it, and a Card added from a Catalog card starts with the Palette color nearest to it, which the user can change. Linking a Card that already exists, or Change catalog card, never changes the Card's color. The card art itself is never shipped (ADR-0017).
+_Avoid_: Card art color, brand color
+
+**Palette color**:
+One of the named colors a wallet, category or Card can be (red, orange … blue, indigo … gray), stored by name so it follows the system's colors in light and dark mode. A Catalog color is any color; a Card added from a Catalog card takes the Palette color nearest to it.
+_Avoid_: Theme color, color option
+
+**Rule**:
+One rate a Catalog card earns and where: a rate, the catalog categories it covers, and any cap, requirement, dates or tier. Every Rule carries its **Quote**, the issuer's sentence that states it, word for word from the page.
+_Avoid_: Offer, benefit, reward
+
+**Catalog category**:
+One of the catalog's fixed spending categories (dining, groceries, gas, ...), the words issuers use. It is not a Grosh Category: the app maps the user's Categories to catalog categories.
+_Avoid_: Category (that is the user's)
+
+**Base rate**:
+The rate a Catalog card earns on everything no other Rule covers (the catalog category Everything else).
+_Avoid_: Flat rate, default rate
+
+**Bonus**:
+A Rule that earns more than the Base rate on some purchases. A **Rotating bonus** covers categories the issuer changes each **Quarter** (a calendar quarter), usually after the cardholder activates it; a **Tier boost** is extra earned only by members of a relationship tier (Bank of America's Preferred Rewards).
+
+**Bonuses add up**:
+A Catalog card whose Bonuses are each on top of its Base rate, so a purchase two Bonuses cover earns the Base rate plus what each adds over it (Freedom Flex dining in a dining quarter: 1% + 4% + 2% = 7%). A purchase one Bonus covers earns that Bonus's own rate, which already holds the Base rate (Freedom Flex travel through Chase Travel: 5%, not 1% + 4%). Off by default; a person turns it on for each card. Otherwise a purchase earns the best single rate.
+_Avoid_: Stacking (fine in conversation, but not the switch's name)
+
+**Paid with**:
+The wallet, app or payment service a Rule's rate needs, such as Apple Pay or PayPal. A Rule with no category earns on any purchase paid that way; it is never the Base rate.
+_Avoid_: Wallet rate
+
+**Merchants**:
+The named stores or brands a Rule applies at. With no category the Rule applies only there; a Quarter rule's Merchants are as well as its categories. A brand is never filed under a category.
+
+**Calendar page**:
+A page of its own that gives a Catalog card's quarterly calendar, named by the card and fetched with its page. Discover's is a JSON reply rather than a web page.
+
+**Quarter rule**:
+A Rotating bonus dated to one Quarter, with the categories and merchants the calendar names for it. It is read from the calendar, not asked of a model, so it takes its rate, cap and activation from the card's undated Rotating bonus, and it can be accepted or rejected but not fixed.
+_Avoid_: Calendar rule, dated rule
+
+**Candidate**:
+The Rules read from one card's pages (its own, and its Calendar page if it has one) and not yet reviewed, with the proposals the checks rejected.
+
+**Out of date**:
+A Candidate whose Rules were read from page text that is no longer on its card's pages: the parts a model reads (those stating rates, and the Calendar page) have changed since. Only an Out of date Candidate needs extracting again; a page whose menus or scripts changed doesn't make it one, and neither does a new model or prompt.
+_Avoid_: Stale, changed (a page can change without its Candidate being Out of date)
+
+**OpenCard**:
+A public site of card data (opencardai.com) that the review compares with our Rules, and whose update to a card is a reason to read that card's page again. It is never shipped in the Rewards catalog and never a reason to extract or publish.
+_Avoid_: Source, reference catalog
+
+**Decision**:
+A person's accept or reject on one Rule, or an accepted fix to it. Only accepted Rules reach the Rewards catalog.
+_Avoid_: Approval, verification
+
+### Rewards
+
+**Reward category**:
+The kind of purchase a card's rate is for, in the words banks use: Dining, Groceries, Gas, Transit, Everything else and the rest of a fixed list shared by every user. The user can add their own when a card earns on something the list lacks, such as Pet stores; only rates the user enters earn on those.
+_Avoid_: Category (that is the user's), catalog category (that is the fixed list as the catalog uses it)
+
+**Rewards as**:
+The Reward categories one of the user's Expense categories counts as, such as Café → Dining, or Travel → Travel and Airlines. A purchase in a category that counts as several earns the best rate among them (ADR-0015). A category nobody mapped counts as Everything else, which never sits beside another, and a subcategory follows its parent's until the user sets its own.
+_Avoid_: Mapping, link
+
+**Custom card**:
+A Card whose rates the user entered themselves because it isn't in the catalog, such as a card from another country.
+
+**Edited rate**:
+A rate the user changed, added or removed on a Card linked to the catalog. It takes the catalog's place for that Card alone, while the catalog's other rates keep updating, and can be reset to the catalog's.
+_Avoid_: Override, correction
+
+**Change catalog card**:
+Linking a Card to a different catalog entry after the bank changed the card's product (an upgrade or downgrade on the same account). The Card keeps its name, image, wallet, Statement date and every transaction; what was set for the old entry (its Edited rates, Activated quarters and Your choice) is removed once the user confirms.
+_Avoid_: Upgrade, replace card
+
+**Catalog suggestion**:
+What the app sends the developer, with the user's one-time permission, when the user enters a Custom card, an Edited rate or a Reward category of their own: the card and the rates as the user entered them, and never transactions, amounts or the user's own names for things.
+_Avoid_: Report, log, feedback
+
+**Activated**:
+A rotating quarter's bonus as Grosh counts it: earned on every purchase between the quarter's dates. Banks ask the cardholder to activate each quarter; Grosh shows that, and doesn't ask whether they did.
+
+**Your choice**:
+The Reward category the user picked for a rate whose category the cardholder chooses (Customized Cash) or that goes to the top-spend category (Custom Cash). A top-spend rate with no choice goes to the Reward category the Card was used most for in the statement period so far, or the calendar month when the Card has no Statement date.
+
+**Effective rate**:
+What a Card earns on a purchase as a share of what was spent: a cash back rate as it is, a points or miles rate times its Point value. Rates are compared and sorted by it everywhere.
+_Avoid_: Value, return
+
+**Best Card**:
+The tab in the middle of the tab bar that shows the Reward categories the user chose, in the order they chose, each with its Go-to card, or else the unarchived Card that earns the most on it, and that Card's Effective rate with what it Needs. A Reward category no Card earns on shows 0%. Location, the view beside Category at its top, is still to come.
+_Avoid_: Rewards tab (Rewards is the section on a Card's page)
+
+**Needs**:
+What a rate asks of a purchase beyond its Reward category, shown beside it wherever Cards are ranked: a way of paying ("with Apple Pay"), a store ("at Amazon"), or a quarter the bank asks the cardholder to activate. A rate competes with every other rate as if what it Needs is done; Grosh never records how a purchase was paid. A cap is not a Need. Rewards are informative only: Grosh never counts what a Card earned (ADR-0016).
+_Avoid_: Condition, requirement (that is the catalog's word for what a Rule asks)
+
+**Go-to card**:
+The Card the user picked for one Reward category on Best Card, shown on its tile in place of the Card that earns the most. The tile is flagged when another Card earns more on it and Needs nothing the Go-to card doesn't. An archived Go-to card, or one with no rate left on the category, gives way to the Card that earns the most.
+_Avoid_: Preferred card (Preferred Rewards is a bank's tier), Your choice (that is a rate's chosen category), default card
+
+**Multiplier**:
+How a points or miles Card states what it earns: points per dollar, written 3×. A cash back Card has none; its rate is already an Effective rate.
+_Avoid_: Points rate
+
+**Point value**:
+What one point or mile of a Card is worth in cents, 1¢ unless the user changes it.
+_Avoid_: Redemption rate, cents per point
 
 ### Feedback
 

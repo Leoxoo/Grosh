@@ -14,11 +14,13 @@ struct PeriodGraphTests {
         store = try MonthGraphFixture()
     }
 
-    /// The graph of `side` for `period` as of today, Oct 12 2026, compared with the Average, in the Total, as the
+    /// The graph of `side` for `period` as of today, Oct 12 2026, compared with `choice`, in the Total, as the
     /// Income and Spent details draw it.
-    private func graph(_ side: SpentOrIncome = .spent, _ period: Period) throws -> MonthGraph {
+    private func graph(
+        _ side: SpentOrIncome = .spent, _ period: Period, comparingWith choice: MonthGraphComparison = .average
+    ) throws -> MonthGraph {
         try #require(
-            store.history().graph(side, in: period, recurring: .none, today: today, comparingWith: .average)
+            store.history().graph(side, in: period, recurring: .none, today: today, comparingWith: choice)
         )
     }
 
@@ -71,10 +73,48 @@ struct PeriodGraphTests {
         #expect(try graph(.spent, .week(startingOn: day(2026, 9, 28))).scheduledLine == nil)
     }
 
-    /// Last year is offered only for a month, as on Home's graph.
-    @Test func onlyAMonthOffersLastYear() throws {
-        #expect(try graph(.spent, .month(CalendarMonth(today))).offersLastYear)
-        #expect(try !graph(.spent, .week(startingOn: day(2026, 10, 12))).offersLastYear)
-        #expect(try !graph(.spent, .quarter(year: 2026, quarter: 3)).offersLastYear)
+    // MARK: With the "vs last year" switch on
+
+    /// The switch compares a week with the week before: $70, not the Average of $70, $140 and nothing.
+    @Test func aWeekComparesWithLastWeek() throws {
+        try store.record(-140_00, "Café", on: day(2026, 9, 15))
+        try store.record(-70_00, "Café", on: day(2026, 9, 22))
+        try store.record(-35_00, "Café", on: day(2026, 9, 30))
+
+        let week = try graph(.spent, .week(startingOn: day(2026, 9, 28)), comparingWith: .lastYear)
+        #expect(week.isLastYearAvailable)
+        #expect(week.comparison == .lastWeek)
+        #expect(week.comparison.name == "Last week")
+        #expect(week.comparisonLine?.last?.total == Money(cents: 70_00))
+    }
+
+    /// The switch compares Q3 2026 with Q3 2025, leaving out the quarters between.
+    @Test func aQuarterComparesWithTheSameQuarterLastYear() throws {
+        try store.record(-90_00, "Café", on: day(2025, 8, 10))
+        try store.record(-300_00, "Café", on: day(2026, 4, 10))
+
+        let quarter = try graph(.spent, .quarter(year: 2026, quarter: 3), comparingWith: .lastYear)
+        #expect(quarter.comparison == .lastYear)
+        #expect(quarter.comparison.name == "Last year")
+        #expect(quarter.comparisonLine?.last?.total == Money(cents: 90_00))
+    }
+
+    /// The switch compares 2026 with 2025.
+    @Test func aYearComparesWithTheYearBefore() throws {
+        try store.record(-500_00, "Café", on: day(2025, 3, 1))
+        try store.record(-80_00, "Café", on: day(2024, 6, 1))
+
+        let year = try graph(.spent, .year(2026), comparingWith: .lastYear)
+        #expect(year.comparison == .lastYear)
+        #expect(year.comparisonLine?.last?.total == Money(cents: 500_00))
+    }
+
+    /// With nothing counted in Q3 2025, Last year isn't available: the switch greys out and the card shows the Average.
+    @Test func aQuarterWithNothingLastYearShowsTheAverage() throws {
+        try store.record(-300_00, "Café", on: day(2026, 4, 10))
+
+        let quarter = try graph(.spent, .quarter(year: 2026, quarter: 3), comparingWith: .lastYear)
+        #expect(!quarter.isLastYearAvailable)
+        #expect(quarter.comparison == .average)
     }
 }

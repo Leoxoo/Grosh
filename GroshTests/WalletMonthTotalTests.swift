@@ -329,7 +329,7 @@ private func describe(_ total: WalletMonthTotal) -> String {
 /// The nets ``WalletMonthTotals/read(through:in:)`` gave, as ``totals(in:)`` writes them.
 @MainActor
 private func describe(_ read: [WalletMonthTotals.WalletMonth: Int], in context: ModelContext) throws -> Set<String> {
-    let wallets = Dictionary(uniqueKeysWithValues: try context.fetch(FetchDescriptor<Wallet>()).map { (ObjectIdentifier($0), $0) })
+    let wallets = Dictionary(uniqueKeysWithValues: try context.fetch(FetchDescriptor<Wallet>()).map { ($0.persistentModelID, $0) })
     return Set(read.map { describe(wallets[$0.key.wallet], $0.key.month, $0.value) })
 }
 

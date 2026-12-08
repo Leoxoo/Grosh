@@ -1,0 +1,1830 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rewards catalog</title>
+<style>
+  :root {
+    --bg: #f5f5f2; --panel: #ffffff; --raised: #fbfbf9; --fg: #1d1d1b; --muted: #6b6b66; --line: #e3e2dc; --line-strong: #cfcec7;
+    --accent: #1a6b5a; --accent-fg: #ffffff; --accent-soft: #e2f1ec; --ok: #1e7a46; --ok-bg: #e3f3ea; --warn: #8a5a00; --warn-bg: #fbf0d6;
+    --bad: #b3261e; --bad-bg: #fbe4e1; --info: #2f5f9e; --info-bg: #e4edf8; --neutral-bg: #ececE8;
+    --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.04);
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141413; --panel: #1d1d1b; --raised: #232321; --fg: #ecebe6; --muted: #9a9993; --line: #31302c; --line-strong: #45443f;
+      --accent: #4fb89e; --accent-fg: #0e1a17; --accent-soft: #1b302a; --ok: #6fd09a; --ok-bg: #1d3327; --warn: #e5b85a; --warn-bg: #3a2f14;
+      --bad: #f08d85; --bad-bg: #3d1f1c; --info: #8db4ec; --info-bg: #1d2b40; --neutral-bg: #2a2a27;
+      --shadow: 0 1px 2px rgba(0,0,0,.3);
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, sans-serif; }
+
+  /* the bar along the top: name, tabs, the model server */
+  header { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px 20px; align-items: center;
+           padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+  h1 { font-size: 16px; margin: 0; white-space: nowrap; }
+  .tabs { display: inline-flex; gap: 2px; padding: 3px; background: var(--neutral-bg); border-radius: 10px; }
+  .tabs button { border: 0; background: none; border-radius: 8px; padding: 6px 16px; font-weight: 500; color: var(--muted); }
+  .tabs button:hover:not(:disabled) { color: var(--fg); border: 0; }
+  .tabs button[aria-selected="true"] { background: var(--panel); color: var(--fg); box-shadow: var(--shadow); }
+  header .end { justify-self: end; display: flex; }
+
+  main { max-width: 1200px; margin: 0 auto; padding: 20px 20px 60px; display: grid; gap: 16px; }
+  main > * { min-width: 0; }  /* a wide table scrolls inside its panel instead of widening the page */
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; box-shadow: var(--shadow); }
+  h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+  .lede { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  .panel-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
+  .panel-head h2 { margin: 0; }
+  .panel-head .row { align-items: center; }
+
+  .row { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: end; }
+  label { display: grid; gap: 5px; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .hint { font-size: 12px; font-weight: 400; color: var(--muted); }
+  /* a field's explanation, behind an (i) beside its name: shown on hover or keyboard focus, over the field's name */
+  label { position: relative; }
+  .label-text { display: inline-flex; align-items: center; gap: 6px; }
+  .tip { display: inline-grid; place-items: center; width: 16px; height: 16px; min-height: 0; padding: 0; border-radius: 50%;
+          border: 1px solid var(--line-strong); background: none; color: var(--muted); font: 600 10px/1 Georgia, serif; font-style: italic; cursor: help; }
+  .tip:hover:not(:disabled), .tip:focus-visible { color: var(--fg); border-color: var(--accent); }
+  .tip-sample { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--line-strong);
+                 font: italic 600 10px/1 Georgia, serif; vertical-align: 1px; }
+  .tip::after { content: attr(data-tip); position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); min-width: 230px; z-index: 30;
+                 padding: 9px 11px; border-radius: 8px; background: var(--fg); color: var(--bg); box-shadow: 0 8px 24px rgba(0,0,0,.25);
+                 font: 400 12.5px/1.45 system-ui, -apple-system, sans-serif; text-align: left; white-space: pre-line;
+                 opacity: 0; visibility: hidden; transition: opacity .12s; pointer-events: none; }
+  .tip:hover::after, .tip:focus-visible::after { opacity: 1; visibility: visible; }
+  input, select, button, textarea { font: inherit; color: inherit; }
+  input[type=text], input[type=number], input[type=password], input[type=search], select {
+    background: var(--raised); border: 1px solid var(--line-strong); border-radius: 8px; padding: 7px 10px; min-width: 0; min-height: 34px; }
+  input::placeholder { color: var(--muted); opacity: .7; }
+  input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible, tr:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { background: var(--panel); border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 12px; min-height: 34px; cursor: pointer; white-space: nowrap; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); }
+  button.ghost { background: none; border-color: transparent; color: var(--muted); }
+  button.ghost:hover:not(:disabled) { color: var(--fg); border-color: var(--line-strong); }
+  button.danger { color: var(--bad); border-color: var(--bad); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: var(--neutral-bg); white-space: nowrap; }
+  .chip.ok { background: var(--ok-bg); color: var(--ok); } .chip.warn { background: var(--warn-bg); color: var(--warn); }
+  .chip.bad { background: var(--bad-bg); color: var(--bad); } .chip.info { background: var(--info-bg); color: var(--info); }
+  .muted { color: var(--muted); } .small { font-size: 12px; } .mono { font-family: var(--mono); font-size: 12px; }
+  .pill { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 13px; background: var(--neutral-bg);
+          border: 0; min-height: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--muted); }
+  header .end { min-width: 0; max-width: 100%; }
+  .pill.ok::before { background: var(--ok); } .pill.bad::before { background: var(--bad); }
+  button.pill:hover:not(:disabled) { border: 0; box-shadow: inset 0 0 0 1px var(--accent); }
+
+  /* the catalog's numbers, each a filter of the cards below */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .tile { display: grid; gap: 2px; text-align: left; padding: 12px 14px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); min-height: 0; white-space: normal; }
+  .tile b { font-size: 24px; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .tile span { font-size: 13px; color: var(--muted); } .tile small { font-size: 12px; color: var(--muted); }
+  .tile.warn b { color: var(--warn); } .tile.bad b { color: var(--bad); } .tile.info b { color: var(--info); }
+  .tile[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .tile.quiet b { color: var(--muted); }
+
+  /* the steps, each with its everyday action and a menu for the rest */
+  .steps { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; }
+  .steps .spacer { flex: 1; }
+  .split { display: inline-flex; position: relative; }
+  .split > button:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .split > .menu > summary { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; padding: 6px 9px; }
+  .split > button.primary + .menu > summary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); border-left-color: rgba(0,0,0,.2); }
+  .menu { position: relative; }
+  .menu > summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line-strong);
+                    border-radius: 8px; padding: 6px 12px; min-height: 34px; cursor: pointer; color: var(--fg); white-space: nowrap; }
+  .menu > summary::-webkit-details-marker { display: none; }
+  .menu > summary::after { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); opacity: .7; }
+  .menu > summary:hover { border-color: var(--accent); }
+  .menu-list { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; min-width: 250px; display: grid; padding: 6px;
+               background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+  .menu-list.end { left: auto; right: 0; }
+  .menu-list button { border: 0; background: none; text-align: left; display: grid; gap: 1px; padding: 7px 10px; border-radius: 6px; white-space: normal; min-height: 0; }
+  .menu-list button:hover:not(:disabled) { background: var(--accent-soft); border: 0; }
+  .menu-list button small { color: var(--muted); font-size: 12px; }
+  .menu-list hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+  .note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+
+  /* the ticked cards' actions, floating at the bottom so ticking moves nothing */
+  .selection { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 6; max-width: calc(100% - 28px);
+               display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px 8px 16px;
+               background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+  .selection strong { margin-right: 6px; }
+
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+  .filters input[type=search] { flex: 1 1 220px; }
+  .filters .count { margin-left: auto; }
+
+  .bar { height: 8px; background: var(--neutral-bg); border-radius: 999px; overflow: hidden; margin: 10px 0 6px; }
+  .bar > span { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+  .bar.sub { height: 4px; margin-top: 0; } .bar.sub > span { background: var(--info); }
+  #jobPanel { padding: 14px 18px; }
+  #jobPanel .top { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  #jobPanel .top strong { margin-right: auto; }
+  #jobPanel details { margin-top: 8px; }
+  #log { font: 12px/1.5 var(--mono); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 8px;
+         height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+  #log .error { color: var(--bad); } #log .warn { color: var(--warn); } #log .t { color: var(--muted); }
+  .result { margin-top: 10px; padding: 8px 10px; border-radius: 8px; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+  .result.ok { background: var(--ok-bg); color: var(--ok); } .result.bad { background: var(--bad-bg); color: var(--bad); }
+
+  .tablewrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  tbody tr { cursor: pointer; } tbody tr:hover { background: var(--raised); } tbody tr.open { background: var(--info-bg); }
+  td.check { width: 28px; } .stack { display: grid; gap: 3px; justify-items: start; }
+
+  /* settings: a column of cards */
+  .settings { display: grid; gap: 16px; max-width: 880px; width: 100%; margin: 0 auto; }
+  .fields-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px 16px; }
+  .fields-grid .wide { grid-column: 1 / -1; }
+  .fields-grid .speed-note { margin: -6px 0 0; }
+  label.inline { display: flex; align-items: center; gap: 6px; margin: 0; }
+  label.inline select { width: auto; max-width: 360px; }
+  .fields-grid.two { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  .check-line { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: var(--fg); font-weight: 400; }
+  .check-line input { margin-top: 3px; }
+  .key-line { display: flex; gap: 8px; } .key-line input { flex: 1; }
+  .savebar { position: sticky; bottom: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px;
+             background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+  .savebar .spacer { flex: 1; }
+  .savebar .result { flex: 1 0 100%; margin: 0; max-height: 40vh; overflow: auto; }
+  .dirty { color: var(--warn); font-size: 13px; }
+
+  /* the benchmark's settings for one run, folded under a summary */
+  details.more > summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 12px; }
+  details.more > summary b { color: var(--fg); font-weight: 500; }
+  details.more[open] > summary { margin-bottom: 12px; }
+  details > summary { cursor: pointer; color: var(--muted); }
+
+  #drawer { position: fixed; inset: 0 0 0 auto; width: min(780px, 100%); background: var(--panel); border-left: 1px solid var(--line);
+            box-shadow: -8px 0 30px rgba(0,0,0,.18); overflow-y: auto; padding: 18px 20px 40px; z-index: 10; }
+  #drawer h3 { margin: 18px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .rule { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .rule .what { font-weight: 600; } .rule .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .rule .head .rate { font-size: 22px; font-weight: 700; } .rule .head .kind { font-weight: 600; }
+  .fields { display: grid; grid-template-columns: max-content 1fr; gap: 5px 14px; margin: 10px 0 0; font-size: 13px; }
+  .fields dt { color: var(--muted); } .fields dd { margin: 0; }
+  .said { margin: 10px 0 0; font-size: 12px; color: var(--muted); } .rule .said + blockquote { margin-top: 3px; }
+  .rule blockquote { margin: 8px 0 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); font-size: 13px; white-space: pre-line; }
+  .rule ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+  .rule.rejected { border-color: var(--bad); }
+  .rule.accepted { border-color: var(--ok); }
+  .rule .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  .swatch { display: inline-block; width: 30px; height: 19px; border-radius: 3px; border: 1px solid var(--line); vertical-align: middle; flex: none; }
+  .swatch.none { background: repeating-linear-gradient(45deg, var(--neutral-bg) 0 4px, var(--panel) 4px 8px); }
+  .art { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .art figure { margin: 0; display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+  .art img { max-width: 160px; max-height: 110px; border-radius: 6px; border: 2px solid transparent; background: var(--neutral-bg); }
+  .art figure.chosen img { border-color: var(--accent); }
+  .earn { width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+  .earn td, .earn th { padding: 8px 10px; }
+  .earn td.acts { white-space: nowrap; text-align: right; } .earn td.acts > * { margin-left: 6px; vertical-align: middle; }
+  .earn td.acts label { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: var(--muted); }
+  .earn tr.more > td { padding-top: 0; border-top: 0; } .earn tr.more:has(> td > div:empty:only-child) { display: none; } .earn tr.waiting td { opacity: .55; } .earn .rate { font-size: 18px; font-weight: 700; white-space: nowrap; }
+  .fix { display: grid; gap: 10px; margin-top: 10px; padding: 10px 12px; background: var(--raised); border-radius: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* A toggle is as wide ticked as not: the check sits in its padding, and an invisible bold copy of the label (data-label)
+     sets the width the bold text needs. */
+  button.toggle { position: relative; display: inline-flex; flex-direction: column; justify-content: center; align-items: center;
+                  border-radius: 999px; padding: 4px 22px; min-height: 30px; font-size: 13px; background: var(--panel); color: var(--muted); }
+  button.toggle::after { content: attr(data-label); font-weight: 600; height: 0; overflow: hidden; visibility: hidden; }
+  button.toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); font-weight: 600; }
+  button.toggle[aria-pressed="true"]::before { content: "✓"; position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--accent); }
+  button.toggle.add { border-style: dashed; }
+  .seg { justify-self: start; display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); }
+  .seg button { border: 0; border-radius: 7px; min-height: 30px; padding: 4px 12px; background: transparent; color: var(--muted); font-size: 13px; }
+  .seg button:hover:not(:disabled) { border: 0; color: var(--fg); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+  .affix { display: inline-flex; align-items: center; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 8px; }
+  .affix:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .affix input[type=number], .affix input[type=text] { border: 0; background: transparent; outline: 0; }
+  .affix > span { padding: 0 10px; color: var(--muted); font-size: 13px; }
+  .switch { display: inline-flex; gap: 10px; align-items: center; cursor: pointer; font-size: 13px; }
+  .switch input { appearance: none; width: 36px; height: 20px; border-radius: 999px; background: var(--line-strong); position: relative; cursor: pointer; flex: none; margin: 0; transition: background .15s; }
+  .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch input:checked { background: var(--accent); } .switch input:checked::after { transform: translateX(16px); }
+  .rule-form { display: grid; gap: 14px; margin-top: 10px; padding: 16px; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; }
+  .rule-form .field { display: grid; grid-template-columns: 110px 1fr; gap: 6px 14px; align-items: start; }
+  .rule-form .field > .name { font-size: 13px; font-weight: 600; padding-top: 7px; }
+  .rule-form .field > div { display: grid; gap: 8px; min-width: 0; }
+  .rule-form .line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; }
+  .rule-form .readback { padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); font-size: 13px; }
+  .rule-form .readback strong { display: block; font-size: 15px; margin-top: 2px; }
+  .rule-form .foot { display: flex; gap: 8px; align-items: center; padding-top: 12px; border-top: 1px solid var(--line); }
+  @media (max-width: 640px) { .rule-form .field { grid-template-columns: 1fr; } .rule-form .field > .name { padding-top: 0; } }
+  .fix .reqs label { display: flex; gap: 6px; align-items: center; font-weight: 400; }
+  .fix > label { display: grid; gap: 4px; font-weight: 600; font-size: 13px; }
+  .fix textarea { width: 100%; min-height: 70px; font: 13px/1.4 var(--mono); }
+  .fix .reqs { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
+  pre { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow: auto; font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; margin: 6px 0; }
+  a { color: var(--info); }
+  .score { font-size: 16px; font-weight: 700; } .score small { font-size: 12px; font-weight: 400; color: var(--muted); }
+  td.cell { cursor: pointer; white-space: nowrap; } td.cell:hover { background: var(--info-bg); }
+  td.cell.open { box-shadow: inset 0 0 0 2px var(--accent); }
+  /* the benchmark drawer's way between runs and cards */
+  .bench-nav { display: grid; gap: 8px; margin-top: 12px; padding: 10px 0; border-block: 1px solid var(--line); }
+  .bench-nav .seg button { display: inline-flex; gap: 6px; align-items: center; }
+  .bench-nav .seg button small { font-weight: 400; opacity: .8; }
+  #benchRows tr { cursor: default; } #benchRows tr:hover { background: none; }
+  .verdict { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  @media (max-width: 760px) {
+    header { grid-template-columns: 1fr; } header .end { justify-self: start; }
+    .tabs button { padding: 6px 12px; }
+    header, main { padding-left: 14px; padding-right: 14px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Rewards catalog</h1>
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-tab-button="catalog" aria-selected="true">Catalog</button>
+    <button type="button" role="tab" data-tab-button="bench" aria-selected="false">Benchmark</button>
+    <button type="button" role="tab" data-tab-button="settings" aria-selected="false">Settings</button>
+  </nav>
+  <div class="end"><button type="button" id="server" class="pill" title="Open the model settings">checking the model server…</button></div>
+</header>
+
+<datalist id="paysWithList"><option value="Apple Pay"></option><option value="Google Pay"></option><option value="Samsung Pay"></option><option value="PayPal"></option></datalist>
+<main>
+  <div id="restart" class="result bad" role="alert" hidden></div>
+  <section class="panel" id="jobPanel" hidden aria-live="polite">
+    <div class="top">
+      <strong id="jobLabel"></strong>
+      <span id="jobState" class="chip"></span>
+      <button id="stop" class="danger" type="button" hidden>Stop</button>
+      <button id="jobClose" class="ghost" type="button" hidden title="Hide this until the next job">Hide</button>
+    </div>
+    <div class="bar" role="progressbar" aria-label="Cards done"><span id="jobBar"></span></div>
+    <div class="bar sub" id="chunkBar" hidden><span id="chunkFill"></span></div>
+    <div class="small" id="jobText"></div>
+    <div class="small muted" id="jobCounts"></div>
+    <details id="jobLog"><summary class="small">Log</summary><div id="log" tabindex="0" aria-label="Job log"></div></details>
+  </section>
+
+  <!-- ===== Catalog ===== -->
+  <section class="panel" data-tab="catalog" aria-labelledby="run-h">
+    <div class="panel-head">
+      <h2 id="run-h">Catalog</h2>
+      <span class="small muted" id="summary"></span>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <div class="steps">
+      <button data-job="check:all" id="checkChanges" type="button" title="Fetches every card's page and the OpenCard records it updated, then marks the cards that need you. Extracts nothing.">Check for changes</button>
+      <details class="menu">
+        <summary>Fetch pages</summary>
+        <div class="menu-list">
+          <button data-job="fetch:missing" type="button">Pages not fetched yet<small>Cards never fetched, or whose text isn't in this checkout</small></button>
+          <button data-job="fetch:retry" type="button">Retry the failed ones<small>Pages that failed or came back thin</small></button>
+          <hr>
+          <button data-job="images:missing" type="button">Note card images<small>Reads in full the pages fetched before their images were noted; their rules stay as they are</small></button>
+          <hr>
+          <button data-job="opencard:all" type="button">OpenCard's rates<small>Reads from opencardai.com the earning rates it updated since we read them, to compare with ours (Check for changes does this too)</small></button>
+        </div>
+      </details>
+      <div class="split">
+        <button data-job="extract:pending" class="primary" id="extractPending" type="button">Extract rules</button>
+        <details class="menu">
+          <summary aria-label="More ways to extract"></summary>
+          <div class="menu-list">
+            <button data-job="extract:pending" type="button">Cards that need it<small>Cards not extracted yet, and those out of date: the rates on their page changed</small></button>
+            <button data-job="refresh:rotating" type="button">Refresh rotating cards<small>Fetches the cards with a rotating bonus, extracts the ones that changed, and says which quarters wait for review</small></button>
+            <hr>
+            <button data-job="extract:all:force" type="button">Redo every card<small>Asks the model again about every card with a page: to read them with a new model or prompt</small></button>
+          </div>
+        </details>
+      </div>
+      <details class="menu">
+        <summary>Card colors</summary>
+        <div class="menu-list">
+          <button data-job="colors:missing" type="button">Cards without an accepted color<small>Shows the model each card's images; never asks about rules</small></button>
+          <button data-job="colors:all:force" type="button">Redo every card<small>Even where nothing changed</small></button>
+        </div>
+      </details>
+      <span class="spacer"></span>
+      <button id="publish" type="button" title="Write the accepted rules to rewards-catalog.json, the file the app reads">Publish catalog</button>
+    </div>
+    <p class="note" id="reviewSummary"></p>
+    <p class="note" id="publishResult" hidden></p>
+  </section>
+
+  <section class="panel" data-tab="catalog" aria-labelledby="cards-h">
+    <div class="panel-head"><h2 id="cards-h">Cards</h2><span class="small muted">Click a card to review its rules</span></div>
+    <div class="selection" id="selection" hidden>
+      <strong id="selectionCount"></strong>
+      <button data-job="fetch:ids" type="button">Fetch</button>
+      <button data-job="extract:ids" type="button">Extract</button>
+      <button data-job="extract:ids:force" type="button" title="Asks the model again, even about cards already extracted">Redo extraction</button>
+      <button data-job="colors:ids" type="button">Read colors</button>
+      <button id="untick" class="ghost" type="button">Untick all</button>
+    </div>
+    <div class="filters">
+      <input type="search" id="search" placeholder="Search by card or issuer" aria-label="Search" autocomplete="off">
+      <select id="issuer" aria-label="Issuer"><option value="">All issuers</option></select>
+      <select id="show" aria-label="Show">
+        <option value="">All cards</option>
+        <option value="nofetch">Not fetched / fetch problems</option>
+        <option value="pending">Needs extracting</option>
+        <option value="outofdate">Out of date: the rates on its page changed</option>
+        <option value="opencardUpdated">OpenCard updated since we read its page</option>
+        <option value="failed">Extraction failed</option>
+        <option value="rules">Has rules</option>
+        <option value="norules">Fetched, no rules</option>
+        <option value="review">Rules waiting for review</option>
+        <option value="colors">Colors waiting for review</option>
+        <option value="opencard">Rates OpenCard lists differently</option>
+      </select>
+      <button id="tickShown" type="button" class="ghost">Tick shown</button>
+      <span class="small muted count" id="shownCount"></span>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th class="check"></th><th>Card</th><th>Page</th><th>Rules</th><th>Asks the user</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ===== Benchmark ===== -->
+  <section class="panel" data-tab="bench" hidden aria-labelledby="benchrun-h">
+    <h2 id="benchrun-h">Run the benchmark</h2>
+    <p class="lede">Extracts the benchmark cards with a model into a folder of their own and scores them against <span class="mono">bench/expected.json</span>. The saved results, the review and your settings stay as they are.</p>
+    <div class="row">
+      <label style="flex: 1 1 220px">Start from<select id="benchSource"></select></label>
+      <label style="flex: 2 1 260px">Model
+        <input type="text" id="benchModel" list="models" spellcheck="false" autocomplete="off"></label>
+      <label style="flex: 1 1 140px">Speed<select id="benchSpeed"><option value="fast">Fast</option><option value="careful">Careful</option><option value="" disabled>Custom</option></select></label>
+      <label style="flex: 2 1 240px">Name this run
+        <input type="text" id="benchLabel" maxlength="80" autocomplete="off" placeholder="optional: what you changed"></label>
+      <button id="benchAll" class="primary" type="button">Run every card</button>
+      <button id="benchTicked" type="button">Run ticked cards</button>
+    </div>
+    <details class="more" id="benchMore">
+      <summary>Settings for this run: <b id="benchSummary"></b></summary>
+      <div class="fields-grid">
+        <label>Reasoning<select id="benchReasoning"><option value="">Model's default</option><option value="none">Off</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+        <label>Temperature<input type="number" id="benchTemperature" min="0" max="2" step="0.1" placeholder="model's own"></label>
+        <label>Follow-ups<select id="benchFollowUps"><option value="true">On</option><option value="false">Off (faster)</option></select></label>
+        <label>Page text per request<input type="number" id="benchChunk" min="1000" max="60000" step="500"></label>
+        <label>Reply limit (tokens)<input type="number" id="benchMaxTokens" min="200" max="32000" step="100"></label>
+        <label>Reply shape
+          <select id="benchResponseMode">
+            <option value="json_schema">Send the schema</option>
+            <option value="tool">Call a function</option>
+            <option value="json_object">Ask for a JSON object</option>
+            <option value="prompt">Describe it in the prompt</option>
+          </select></label>
+        <label>Added to every prompt<input type="text" id="benchSuffix" spellcheck="false" autocomplete="off" placeholder="/no_think"></label>
+        <label class="wide">Extra request fields (JSON)<input type="text" id="benchExtra" spellcheck="false" autocomplete="off" placeholder='{"top_p": 0.9}'></label>
+      </div>
+      <p class="hint" id="benchServer" style="margin: 10px 0 0"></p>
+    </details>
+    <div id="benchResult" class="result" hidden></div>
+  </section>
+
+  <section class="panel" data-tab="bench" hidden aria-labelledby="runs-h">
+    <div class="panel-head"><h2 id="runs-h">Runs</h2><span class="small muted">Recall: expected rules found. Precision: the run's rules that match one expected.</span></div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Run</th><th>Model and settings</th><th>Recall</th><th>Precision</th><th>Calls</th><th>Time</th><th>Tokens (prompt · reply)</th><th></th></tr></thead>
+        <tbody id="benchRuns"></tbody>
+      </table>
+    </div>
+    <p class="note small">Rules read from a quarterly calendar aren't scored, as no model wrote them.</p>
+  </section>
+
+  <section class="panel" data-tab="bench" hidden aria-labelledby="bycard-h">
+    <div class="panel-head">
+      <h2 id="bycard-h">By card</h2>
+      <div class="row">
+        <label class="inline small">Compare with <select id="benchCompare" aria-label="Run to compare with the latest"></select></label>
+        <span class="small muted" id="benchTickCount"></span>
+        <button id="benchTickAll" type="button" class="ghost">Tick all</button>
+        <button id="benchUntick" type="button" class="ghost">Untick all</button>
+      </div>
+    </div>
+    <p class="lede">The saved results, OpenCard, the latest run and the run picked in <b>Compare with</b>, side by side. Click a cell to compare its rules with the expected ones, and to edit those.</p>
+    <div class="tablewrap">
+      <table>
+        <thead id="benchHead"></thead>
+        <tbody id="benchRows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ===== Settings ===== -->
+  <div class="settings" data-tab="settings" hidden id="settingsTab">
+    <section class="panel" aria-labelledby="model-h">
+      <div class="panel-head">
+        <h2 id="model-h">Model server</h2>
+        <div class="row">
+          <select id="profile" aria-label="Saved profile"><option value="">(none)</option></select>
+          <button id="saveProfile" type="button" class="ghost">Save as profile…</button>
+          <button id="deleteProfile" type="button" class="ghost">Delete profile</button>
+        </div>
+      </div>
+      <p class="lede">Any OpenAI-compatible server, such as LM Studio. A profile keeps a server's address, key and model together, so switching servers is one click.</p>
+      <div class="fields-grid two">
+        <label class="wide">Server address<input type="text" id="baseUrl" spellcheck="false" autocomplete="off" placeholder="http://localhost:1234/v1"></label>
+        <label>API key
+          <span class="key-line"><input type="password" id="apiKey" spellcheck="false" autocomplete="off" placeholder="none"><button id="clearKey" type="button" class="ghost" hidden>Remove</button></span></label>
+        <label>Model
+          <span class="key-line"><input type="text" id="model" list="models" spellcheck="false" autocomplete="off"><button id="refresh" type="button" class="ghost" title="Ask the server which models it has">Refresh</button></span>
+          <datalist id="models"></datalist></label>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="ask-h">
+      <h2 id="ask-h">How the model is asked</h2>
+      <p class="lede">The defaults suit LM Studio. Point at the <span class="tip-sample">i</span> beside a setting to see what it does.</p>
+      <div class="fields-grid">
+        <label>Speed<select id="speed"><option value="fast">Fast</option><option value="careful">Careful</option><option value="" disabled>Custom</option></select></label>
+        <p class="note wide speed-note" id="speedNote"></p>
+        <label>Reasoning<select id="reasoning"><option value="">Model's default</option><option value="none">Off</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+        <label>Temperature<input type="number" id="temperature" min="0" max="2" step="0.1" placeholder="model's own"></label>
+        <label>Follow-ups
+          <select id="followUps"><option value="true">On</option><option value="false">Off (faster)</option></select></label>
+        <label>Page text per request<input type="number" id="chunkChars" min="1000" max="60000" step="500"></label>
+        <label>Reply limit (tokens)<input type="number" id="maxTokens" min="200" max="32000" step="100"></label>
+        <label>Time limit (seconds)<input type="number" id="timeoutSeconds" min="10" max="3600" step="10"></label>
+        <label>Reply shape
+          <select id="responseMode">
+            <option value="json_schema">Send the schema</option>
+            <option value="tool">Call a function</option>
+            <option value="json_object">Ask for a JSON object</option>
+            <option value="prompt">Describe it in the prompt</option>
+          </select></label>
+        <label>Reply-limit field
+          <select id="tokenField"><option value="max_tokens">max_tokens</option><option value="max_completion_tokens">max_completion_tokens</option></select></label>
+        <label>Added to every prompt<input type="text" id="promptSuffix" spellcheck="false" autocomplete="off" placeholder="/no_think"></label>
+        <label class="wide">Extra request fields (JSON)<input type="text" id="extraBody" spellcheck="false" autocomplete="off" placeholder='{"top_p": 0.9}'></label>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="fetch-h">
+      <h2 id="fetch-h">Fetching pages</h2>
+      <label class="check-line" style="margin-top: 10px"><input type="checkbox" id="browser"><span>When a page is only a shell, load it in a browser (headless Chromium)<br>
+        <span class="hint">Needs Playwright: <span class="mono">python3 -m pip install playwright && python3 -m playwright install chromium</span></span></span></label>
+    </section>
+
+    <section class="panel" aria-labelledby="try-h">
+      <h2 id="try-h">Try the model</h2>
+      <p class="lede">Sends one chat request with the saved settings plus the fields here, and says how long it took, the tokens used and how much the model reasoned, so you can see whether a field changes anything.</p>
+      <div class="row">
+        <label style="flex: 2 1 320px">Prompt<input type="text" id="askPrompt" value="How many times does the letter r appear in the word strawberry? Think it through, then answer."></label>
+        <label style="flex: 1 1 220px">Extra fields for this try (JSON)<input type="text" id="askExtra" spellcheck="false" autocomplete="off" placeholder='{"reasoning_effort": "high"}'></label>
+        <button id="ask" type="button">Ask</button>
+      </div>
+      <div id="askResult" class="result" hidden></div>
+    </section>
+
+    <p class="hint" style="margin: 0 4px">Saved in <span class="mono">cache/ui-settings.json</span>, which isn't committed and only you can read; the API key is never sent back to this page. Changing the model makes every card need extracting again, since results are kept per model.</p>
+
+    <div class="savebar">
+      <div id="testResult" class="result" hidden></div>
+      <span class="dirty" id="dirty" hidden>Unsaved changes</span>
+      <span class="spacer"></span>
+      <button id="test" type="button">Save and test the model</button>
+      <button id="save" class="primary" type="button">Save</button>
+    </div>
+  </div>
+</main>
+
+<aside id="drawer" hidden aria-label="Card details"></aside>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const state = { overview: null, ticked: new Set(), job: null, logNext: 0, poll: null, open: null, models: [], lastDone: -1 };
+
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v == null) continue;
+    if (k === "class") el.className = v; else if (k === "text") el.textContent = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+// Like el.replaceChildren, but accepts nested lists and skips null/false, which replaceChildren would print as text.
+const fill = (el, ...kids) => el.replaceChildren(...kids.flat(Infinity).filter((k) => k != null && k !== false));
+const chip = (text, kind) => h("span", { class: "chip" + (kind ? " " + kind : ""), text });
+const swatch = (color, title) => h("span", { class: "swatch" + (color ? "" : " none"), style: color ? `background: ${color}` : null, title: title || color || "no color: shown gray in the app" });
+
+// The address of the page a quote came from, made to scroll to the quote and mark it (a text fragment: browsers
+// that can't find the words, or don't know fragments, just open the page). Long quotes are found by their first and
+// last words, so a line the page splits or lays out differently in between doesn't stop the match.
+function quoteUrl(url, quote) {
+  if (!/^https?:\/\//.test(url || "")) return null;
+  const words = (quote || "").replace(/^[\s•·*▪◦-]+/, "").split(/\s+/).filter(Boolean);  // a list's bullet isn't the page's text
+  if (!words.length) return url;
+  const part = (list) => encodeURIComponent(list.join(" ").replace(/[.,;:!?)]+$/, "")).replace(/-/g, "%2D");
+  const text = words.length <= 10 ? part(words) : `${part(words.slice(0, 5))},${part(words.slice(-5))}`;
+  return `${url}${url.includes("#") ? "" : "#"}:~:text=${text}`;
+}
+const pageLink = (url, quote, text) => {
+  const href = quoteUrl(url, quote);
+  return href ? h("a", { href, target: "_blank", rel: "noopener noreferrer", text: text || url, title: "Opens the page at this quote, marked" }) : url || null;
+};
+const showRestart = (text) => { $("restart").hidden = !text; $("restart").textContent = text || ""; };
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method, headers: { "X-Requested-With": "rewards-ui", "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({ error: "The server sent something that isn't JSON." }));
+  if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { canVouch: !!data.canVouch });
+  return data;
+}
+
+const fetchKind = { "not-saved": "warn", ok: "ok", new: "ok", unchanged: "ok", changed: "ok", never: "", "needs-browser": "warn", refused: "warn", robots: "warn", gone: "bad", failed: "bad" };
+const extractKind = { ok: "ok", "no-rules": "", "wrong-page": "warn", failed: "bad" };
+const NEEDS = { "choice-categories": "picks a category", "account-opened": "date opened", "preferred-rewards-tier": "Preferred Rewards tier" };
+
+// ---------- profiles ----------
+async function loadProfiles() {
+  const data = await api("GET", "/api/profiles");
+  $("profile").replaceChildren(h("option", { value: "", text: data.profiles.length ? "(current settings)" : "(none saved)" }),
+    ...data.profiles.map((p) => h("option", { value: p.name, text: `${p.name} · ${p.model}${p.apiKeySet ? " · key saved" : ""}` })));
+  $("profile").value = data.active || "";
+  $("deleteProfile").disabled = !data.active;
+}
+async function applyProfile(data) {
+  fillSettings(data.settings); await loadEverything();
+}
+$("profile").onchange = async () => {
+  const name = $("profile").value; if (!name) return;
+  try { await applyProfile(await api("POST", "/api/profiles", { action: "use", name })); showResult($("testResult"), true, `Using "${name}".`); }
+  catch (e) { showResult($("testResult"), false, e.message); await loadProfiles(); }
+};
+$("saveProfile").onclick = async () => {
+  if (!(await saveSettings())) return;
+  const name = prompt("Name this profile (for example: LM Studio, or flint on rec):", $("profile").value || "");
+  if (!name) return;
+  try { await applyProfile(await api("POST", "/api/profiles", { action: "save", name })); showResult($("testResult"), true, `Saved "${name}".`); }
+  catch (e) { showResult($("testResult"), false, e.message); }
+};
+$("deleteProfile").onclick = async () => {
+  const name = $("profile").value; if (!name || !confirm(`Delete the profile "${name}"? Its saved key goes with it.`)) return;
+  try { await applyProfile(await api("POST", "/api/profiles", { action: "delete", name })); } catch (e) { showResult($("testResult"), false, e.message); }
+};
+
+// ---------- speed ----------
+// What the benchmark measured (PIPELINE.md, "Measured on the benchmark"). A speed sets only how the model is asked,
+// never the server or the model, and isn't saved itself: it's read back from the fields, and any other mix is Custom.
+const SPEEDS = {
+  fast: { values: { reasoning: "none", followUps: true, chunkChars: 12000, maxTokens: 8000, temperature: 0 },
+    note: "Reasoning off. On the benchmark with qwen4-35b: about 24 seconds a card, and 78% of the expected rules found." },
+  careful: { values: { reasoning: "low", followUps: true, chunkChars: 12000, maxTokens: 8000, temperature: 0 },
+    note: "Low reasoning. On the benchmark with qwen4-35b: about 80 to 100 seconds a card, and 85 to 87% of the expected rules found." },
+};
+const CUSTOM_NOTE = "Custom: the fields below don't match Fast or Careful. Pick one to set them.";
+// fields: the five ids that a speed sets, in SPEEDS' key order.
+function speedOf(read) {
+  return Object.keys(SPEEDS).find((id) => Object.entries(SPEEDS[id].values).every(([k, v]) => read(k) === v)) || "";
+}
+function speedControl(select, note, ids, after) {
+  const field = (k) => $(ids[k]);
+  const read = (k) => { const v = field(k).value; return k === "followUps" ? v === "true" : k === "reasoning" ? v : v === "" ? null : Number(v); };
+  const sync = () => { select.value = speedOf(read); if (note) note.textContent = select.value ? SPEEDS[select.value].note : CUSTOM_NOTE; };
+  select.addEventListener("change", () => {
+    const preset = SPEEDS[select.value]; if (!preset) return;
+    for (const [k, v] of Object.entries(preset.values)) field(k).value = String(v);
+    sync(); if (after) after();
+  });
+  for (const id of Object.values(ids)) $(id).addEventListener("input", sync);
+  return sync;
+}
+const syncSpeed = speedControl($("speed"), $("speedNote"),
+  { reasoning: "reasoning", followUps: "followUps", chunkChars: "chunkChars", maxTokens: "maxTokens", temperature: "temperature" },
+  () => { $("dirty").hidden = false; });
+const syncBenchSpeed = speedControl($("benchSpeed"), null,
+  { reasoning: "benchReasoning", followUps: "benchFollowUps", chunkChars: "benchChunk", maxTokens: "benchMaxTokens", temperature: "benchTemperature" },
+  () => renderBenchSummary());
+
+// ---------- model panel ----------
+function fillSettings(s) {
+  $("browser").checked = !!s.browser;
+  for (const key of ["baseUrl", "model", "chunkChars", "maxTokens", "timeoutSeconds", "extraBody", "promptSuffix", "responseMode", "tokenField", "reasoning"]) $(key).value = s[key] ?? "";
+  $("followUps").value = String(s.followUps !== false);
+  $("temperature").value = s.temperature ?? "";
+  $("apiKey").value = ""; $("apiKey").placeholder = s.apiKeySet ? "saved: type to replace" : "none";
+  $("clearKey").hidden = !s.apiKeySet;
+  syncSpeed();
+  $("dirty").hidden = true;
+}
+// A change in Settings shows "Unsaved changes" until it's saved. A job saves them too, before it starts.
+$("settingsTab").addEventListener("input", (e) => { if (!["askPrompt", "askExtra"].includes(e.target.id)) $("dirty").hidden = false; });
+$("server").onclick = () => showTab("settings");
+function readSettings() {
+  return {
+    baseUrl: $("baseUrl").value, model: $("model").value, chunkChars: Number($("chunkChars").value),
+    maxTokens: Number($("maxTokens").value), timeoutSeconds: Number($("timeoutSeconds").value),
+    extraBody: $("extraBody").value, promptSuffix: $("promptSuffix").value,
+    responseMode: $("responseMode").value, tokenField: $("tokenField").value, browser: $("browser").checked, followUps: $("followUps").value === "true",
+    temperature: $("temperature").value === "" ? null : Number($("temperature").value),
+    reasoning: $("reasoning").value,
+    apiKey: $("apiKey").value,  // blank keeps the saved key
+  };
+}
+function showResult(el, ok, text) {
+  el.hidden = false; el.className = "result " + (ok ? "ok" : "bad"); el.textContent = text;
+  if (!el.closest("[hidden]")) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+// All at once, so the cards don't wait for the model server to answer.
+const loadEverything = () => Promise.all([loadProfiles(), loadModels(), loadOverview()]);
+async function loadModels() {
+  const pill = $("server");
+  try {
+    const data = await api("GET", "/api/models");
+    state.models = data.models;
+    $("models").replaceChildren(...data.models.map((m) => h("option", { value: m })));
+    if (data.ok) {
+      const has = data.models.includes($("model").value);
+      const listed = data.models.length > 0, name = $("model").value;
+      pill.className = "pill " + (has || !listed ? "ok" : "bad");
+      pill.textContent = !listed ? "Server reachable (it doesn't list models)" : has ? `Server connected · ${data.models.length} models` : `Server connected, but "${name}" isn't listed`;
+      pill.title = data.note || "";
+    } else { pill.className = "pill bad"; pill.textContent = "Model server not usable"; pill.title = data.error; showResult($("testResult"), false, data.error); }
+  } catch (e) { pill.className = "pill bad"; pill.textContent = "Can't ask the server: " + e.message; }
+}
+async function storeSettings() {
+  try { fillSettings(await api("POST", "/api/settings", readSettings())); return true; }
+  catch (e) { showResult($("testResult"), false, e.message); return false; }
+}
+async function saveSettings() {
+  if (!(await storeSettings())) return false;
+  try { await loadEverything(); return true; }
+  catch (e) { showResult($("testResult"), false, e.message); return false; }
+}
+$("clearKey").onclick = async () => {
+  try { fillSettings(await api("POST", "/api/settings", { clearApiKey: true })); await loadModels(); showResult($("testResult"), true, "The saved key was removed."); }
+  catch (e) { showResult($("testResult"), false, e.message); }
+};
+$("save").onclick = async () => { if (await saveSettings()) showResult($("testResult"), true, "Saved."); };
+$("refresh").onclick = async () => { await saveSettings(); };
+$("test").onclick = async () => {
+  if (!(await saveSettings())) return;
+  const box = $("testResult"); showResult(box, true, "Asking the model… (the first request can take a while if the server must load the model)");
+  try {
+    const r = await api("POST", "/api/test-model", {});
+    const m = r.meta || {}, used = (m.usage || {}).completion_tokens;
+    const how = m.finishReason === undefined ? "" : `\n\nEnded with "${m.finishReason}" · ${used ?? "?"} reply tokens used${m.reasoningChars ? " · " + m.reasoningChars + " characters of reasoning text before the answer" : " · no reasoning text"}`;
+    showResult(box, r.ok, (r.ok ? `The model answered in ${r.seconds}s with a reply we can read:\n${r.reply}` : `Failed after ${r.seconds}s:\n${r.error}${r.reply ? "\n\nIt said:\n" + r.reply : ""}`) + how);
+  } catch (e) { showResult(box, false, e.message); }
+};
+
+$("ask").onclick = async () => {
+  const box = $("askResult"); showResult(box, true, "Asking…");
+  $("ask").disabled = true;
+  try {
+    const r = await api("POST", "/api/ask", { prompt: $("askPrompt").value, extraBody: $("askExtra").value });
+    const m = r.meta || {}, used = (m.usage || {}).completion_tokens;
+    const how = m.finishReason === undefined ? "" : `Ended with "${m.finishReason}" · ${used ?? "?"} tokens used · ${m.reasoningChars ? m.reasoningChars + " characters of reasoning" : "no reasoning text"}`;
+    showResult(box, r.ok, `${r.ok ? "Answered" : "Failed"} in ${r.seconds}s. ${how}\n\n${r.ok ? r.reply : r.error}`);
+  } catch (e) { showResult(box, false, e.message); }
+  $("ask").disabled = false;
+};
+
+// ---------- overview and table ----------
+async function loadOverview() {
+  const data = await api("GET", "/api/overview");
+  state.overview = data;
+  showRestart(data.restart);
+  const s = data.summary;
+  $("summary").textContent = `Extracting with ${data.settings.model}`;
+  $("reviewSummary").textContent = `Only accepted rules are published: ${s.accept} accepted and ${s.reject} rejected so far. Open a card to review its rules.`;
+  $("extractPending").textContent = s.pending ? `Extract ${s.pending} card${s.pending === 1 ? "" : "s"}` : "Extract rules";
+  $("extractPending").title = s.pending ? `Asks ${data.settings.model} about the ${s.pending} card(s) not extracted yet or out of date` : "Every card with a page is up to date: Redo every card reads them with a new model or prompt";
+  const issuers = [...new Set(data.cards.map((c) => c.issuer))].sort();
+  const current = $("issuer").value;
+  $("issuer").replaceChildren(h("option", { value: "", text: "All issuers" }), ...issuers.map((i) => h("option", { value: i, text: i })));
+  $("issuer").value = issuers.includes(current) ? current : "";
+  renderRows();
+}
+
+// The catalog's numbers. Each is a filter of the cards table: click it to show those cards, again to show all.
+const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many || one + "s"}`;
+function renderTiles() {
+  const s = state.overview.summary, show = $("show").value;
+  const tile = (filter, count, label, kind, sub) => h("button", {
+    type: "button", class: "tile " + (count ? kind : "quiet"), "aria-pressed": String(show === filter && filter !== null),
+    "aria-label": `${count.toLocaleString()} ${label}: ${filter === "" ? "show every card" : "show only these cards"}`,
+    onclick: () => { $("show").value = show === filter ? "" : filter; renderRows(); },
+  }, h("b", { text: count.toLocaleString() }), h("span", { text: label }), sub ? h("small", { text: sub }) : null);
+  fill($("tiles"),
+    tile("", s.cards, "cards", "", `${s.fetched.toLocaleString()} with a saved page`),
+    tile("nofetch", s.cards - s.fetched, "not fetched", "warn"),
+    tile("pending", s.pending, "need extracting", "warn", s.outOfDate ? `${s.outOfDate.toLocaleString()} out of date` : null),
+    tile("failed", s.failed, "failed to extract", "bad"),
+    tile("review", s.waiting, s.waiting === 1 ? "rule to review" : "rules to review", "info"),
+    tile("colors", s.colorsWaiting, s.colorsWaiting === 1 ? "color to review" : "colors to review", "info"),
+    state.overview.opencard ? tile("opencard", s.opencardDiffers, s.opencardDiffers === 1 ? "card OpenCard reads differently" : "cards OpenCard reads differently", "warn",
+      `of ${state.overview.opencard.matched} it lists`) : null,
+    state.overview.opencard ? tile("opencardUpdated", s.opencardUpdated, "OpenCard updated since we read the page", "warn", "Check for changes reads them") : null);
+}
+// The ticked cards' bar, over the table, and the count beside the filters.
+function renderTicked() {
+  const n = state.ticked.size;
+  $("selection").hidden = !n;
+  $("selectionCount").textContent = `${plural(n, "card")} ticked`;
+  $("shownCount").textContent = `${plural(visibleCards().length, "card")} shown`;
+}
+
+function visibleCards() {
+  const q = $("search").value.trim().toLowerCase(), issuer = $("issuer").value, show = $("show").value;
+  return state.overview.cards.filter((c) => {
+    if (issuer && c.issuer !== issuer) return false;
+    if (q && !(c.name + " " + c.issuer).toLowerCase().includes(q)) return false;
+    const ex = c.extract;
+    switch (show) {
+      case "nofetch": return !c.fetch.hasPage;
+      case "pending": return c.pending;
+      case "outofdate": return c.outOfDate;
+      case "opencardUpdated": return !!c.opencardUpdated;
+      case "failed": return ex && ex.status === "failed";
+      case "rules": return ex && ex.rules > 0;
+      case "norules": return c.fetch.hasPage && ex && ex.rules === 0;
+      case "review": return c.review && c.review.waiting > 0;
+      case "colors": return c.color.waiting;
+      case "opencard": return c.opencard && c.opencard.differs > 0;
+      default: return true;
+    }
+  });
+}
+
+function renderRows() {
+  if (!state.overview) return;
+  const cards = visibleCards(), busy = state.job && state.job.state === "running";
+  renderTiles(); renderTicked();
+  $("rows").replaceChildren(...cards.map((c) => {
+    const f = c.fetch, ex = c.extract;
+    const box = h("input", { type: "checkbox", "aria-label": "Tick " + c.name, onclick: (e) => e.stopPropagation(),
+      onchange: (e) => { e.target.checked ? state.ticked.add(c.id) : state.ticked.delete(c.id); renderTicked(); } });
+    box.checked = state.ticked.has(c.id);
+    return h("tr", { tabindex: "0", class: state.open === c.id ? "open" : "", onclick: () => openCard(c.id),
+                     onkeydown: (e) => { if (e.key === "Enter") openCard(c.id); } },
+      h("td", { class: "check" }, box),
+      h("td", {}, h("div", { class: "stack" }, h("span", {}, swatch(c.color.shown), " ", h("strong", { text: c.name }), c.color.waiting ? [" ", chip("color to review", "info")] : null),
+        h("span", { class: "small muted" }, c.issuer + " · " + c.kind),
+        c.needsInfo ? h("span", { title: c.needsInfo }, chip("needs info: a decision from you", "warn")) : null)),
+      h("td", {}, h("div", { class: "stack" },
+        chip(f.status, fetchKind[f.status] ?? "warn"),
+        c.opencardUpdated ? h("span", { title: "OpenCard updated this card after we last read its page: the issuer may have changed it. Fetch it, or Check for changes." },
+          chip(`OpenCard updated ${c.opencardUpdated}`, "warn")) : null,
+        h("span", { class: "small muted", text: f.status === "not-saved" ? "fetched before, but the text isn't in this checkout: fetch it again" : f.chars ? `${f.chars.toLocaleString()} characters${f.embedded ? " · from page data" : ""}` : "" }))),
+      h("td", {}, ex ? h("div", { class: "stack" },
+        h("span", {}, chip(ex.status, extractKind[ex.status] ?? ""), " ", ex.rules ? `${ex.rules} rule${ex.rules === 1 ? "" : "s"}` : "", ex.rejected ? ` · ${ex.rejected} rejected` : ""),
+        h("span", { class: "small muted", text: ex.model ? `${ex.model} · prompt ${ex.promptVersion ?? "-"}` : "" }),
+        ex.statsText ? h("span", { class: "small muted", text: ex.statsText }) : null,
+        c.outOfDate ? h("span", { title: "The rates on its page changed since its rules were read: extract it again" }, chip("out of date", "warn")) : null,
+        c.review ? (c.review.waiting ? chip(`${c.review.waiting} to review`, "info") : chip(`reviewed: ${c.review.accept} accepted`, "ok")) : null,
+        ex.warnings && ex.warnings.length ? chip(`check: ${ex.warnings.length} thing${ex.warnings.length === 1 ? "" : "s"} to look at`, "warn") : null,
+        c.opencard ? (c.opencard.differs ? chip(`OpenCard: ${c.opencard.differs} rate${c.opencard.differs === 1 ? "" : "s"} differ`, "warn")
+          : h("span", { class: "small muted", text: "OpenCard lists the same rates" })) : null,
+        ex.errors.length ? h("span", { class: "small", style: "color: var(--bad)", text: ex.errors[0].slice(0, 140) }) : null)
+        : h("div", { class: "stack" }, h("span", { class: "muted", text: "not extracted" }), c.pending ? chip("needs extracting", "warn") : null)),
+      h("td", {}, (ex ? ex.needs : []).map((n) => [chip(NEEDS[n] || n, "info"), " "])));
+  }));
+  document.querySelectorAll("[data-job]").forEach((b) => { b.disabled = !!busy; });
+  $("test").disabled = $("save").disabled = !!busy;
+}
+
+["search", "issuer", "show"].forEach((id) => $(id).addEventListener("input", renderRows));
+$("tickShown").onclick = () => { visibleCards().forEach((c) => state.ticked.add(c.id)); renderRows(); };
+$("untick").onclick = () => { state.ticked.clear(); renderRows(); };
+
+// ---------- menus ----------
+const closeMenus = (except) => document.querySelectorAll("details.menu[open]").forEach((d) => { if (d !== except) d.open = false; });
+document.addEventListener("click", (e) => closeMenus(e.target.closest("details.menu")));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); });
+
+// ---------- jobs ----------
+document.querySelectorAll("[data-job]").forEach((b) => {
+  b.onclick = async () => {
+    closeMenus();
+    const [kind, which, force] = b.dataset.job.split(":");
+    const asking = which === "ids" ? `the ${state.ticked.size} ticked card${state.ticked.size === 1 ? "" : "s"}` : "every card with a page";
+    const what = kind === "colors" ? "reading the colors" : "extraction";
+    if (force && !confirm(`Redo ${what} for ${asking}? This asks the model about ${which === "ids" ? "them" : "all of them"} again, even where nothing changed.`)) return;
+    if (!(await storeSettings())) return;
+    try {
+      state.logNext = 0; $("log").replaceChildren();
+      const job = await api("POST", "/api/job", { kind, which, force: !!force, ids: [...state.ticked] });
+      applyJob(job); startPolling();
+    } catch (e) { alert(e.message); }
+  };
+});
+$("stop").onclick = async () => {
+  $("stop").disabled = true;
+  try { await api("POST", "/api/job/stop", {}); await pollJob(); } catch (e) { alert(e.message); }
+};
+
+$("jobClose").onclick = () => { $("jobPanel").hidden = true; };
+
+function startPolling() { if (!state.poll) state.poll = setInterval(pollJob, 1000); }
+async function pollJob() {
+  try {
+    const { job } = await api("GET", "/api/job?since=" + state.logNext);
+    if (!job) return;
+    applyJob(job);
+    if (job.state !== "running") { clearInterval(state.poll); state.poll = null; await loadOverview(); await loadModels(); if (state.open) openCard(state.open, true); }
+    else if (job.done !== state.lastDone) { state.lastDone = job.done; loadOverview().catch(() => {}); }
+  } catch (e) { /* the server may be busy; the next tick tries again */ }
+}
+// The running job, inside the open card's view: the card view covers the Job panel, so a job started from a card
+// (or any job, while a card is open) shows its progress there too.
+function renderCardJob() {
+  const box = $("cardJob"), job = state.job;
+  if (!box) return;
+  if (!job || (job.state !== "running" && !box.dataset.shown)) { fill(box); return; }
+  box.dataset.shown = "1";
+  const running = job.state === "running", kind = { running: "info", done: "ok", stopped: "warn", failed: "bad" }[job.state];
+  const mins = Math.floor(job.seconds / 60), secs = Math.round(job.seconds % 60);
+  fill(box, h("div", { class: "result", style: "margin: 10px 0" },
+    h("div", { class: "row", style: "justify-content: space-between" }, h("strong", { text: job.label }), chip(running ? "running" : job.state === "done" ? "finished" : job.state, kind)),
+    h("div", { class: "bar", role: "progressbar", "aria-label": "Cards done" }, h("span", { style: `width: ${job.total ? 100 * job.done / job.total : 0}%` })),
+    job.chunk ? h("div", { class: "bar sub" }, h("span", { style: `width: ${100 * job.chunk.done / job.chunk.total}%` })) : null,
+    h("div", { class: "small", text: `${job.done} of ${job.total} card${job.total === 1 ? "" : "s"} · ${mins}m ${secs}s` + (job.current ? ` · ${job.current}` : "") + (job.chunk ? ` · part ${job.chunk.done} of ${job.chunk.total} sent to the model` : "") + (job.error ? ` · ${job.error}` : "") }),
+    running ? h("div", { class: "small muted", text: "The model can take a minute or more per card. The rules below update when it finishes." }) : null,
+    running ? h("button", { type: "button", class: "danger", style: "margin-top: 8px", text: "Stop", onclick: () => $("stop").click() }) : null));
+}
+function applyJob(job) {
+  const previous = state.job; state.job = job;
+  if (!previous || previous.state !== job.state || job.state === "running") $("jobPanel").hidden = false;
+  $("jobLabel").textContent = job.label;
+  const label = { running: "running", done: "finished", stopped: "stopped", failed: "failed" }[job.state];
+  $("jobState").textContent = label; $("jobState").className = "chip " + ({ running: "info", done: "ok", stopped: "warn", failed: "bad" }[job.state]);
+  $("jobBar").style.width = job.total ? (100 * job.done / job.total) + "%" : "0";
+  const mins = Math.floor(job.seconds / 60), secs = Math.round(job.seconds % 60);
+  $("jobText").textContent = `${job.done} of ${job.total} cards · ${mins}m ${secs}s` + (job.current ? ` · working on ${job.current}` : "") + (job.error ? ` · ${job.error}` : "");
+  $("chunkBar").hidden = !job.chunk; if (job.chunk) { $("chunkFill").style.width = (100 * job.chunk.done / job.chunk.total) + "%"; $("jobText").textContent += ` · part ${job.chunk.done} of ${job.chunk.total} sent to the model`; }
+  $("jobCounts").textContent = Object.entries(job.counts).map(([k, v]) => `${v} ${k}`).join(" · ");
+  $("stop").hidden = job.state !== "running"; $("stop").disabled = false;
+  $("jobClose").hidden = job.state === "running";
+  if (job.state === "failed" && previous && previous.state === "running") $("jobLog").open = true;
+  const log = $("log"), stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+  for (const line of job.log) {
+    log.append(h("div", { class: line.level }, h("span", { class: "t", text: String(line.t).padStart(6) + "s  " }), line.text));
+  }
+  state.logNext = job.logNext;
+  if (stick) log.scrollTop = log.scrollHeight;
+  renderRows(); renderCardJob();
+  if (state.tab === "bench" && (job.done !== state.benchDone || job.state !== "running")) {
+    state.benchDone = job.state === "running" ? job.done : -1;
+    loadBench().catch(() => {});
+  } else renderBench();
+}
+
+// ---------- card detail ----------
+const term = (id) => state.overview.catalog.categories.find((c) => c.id === id) || { id, label: id };
+const labels = (ids) => ids.map((id) => term(id).label).join(", ");
+const num = (n) => `${+(+n).toFixed(2)}`;
+const unitText = (r) => (r.unit === "percent" ? "%" : "x");
+const rateText = (r) => `${num(r.rate)}${unitText(r)}`;
+const day = (iso) => new Date(iso + "T00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+const span = (r) => `${r.validFrom ? day(r.validFrom) : "…"} – ${r.validTo ? day(r.validTo) : "…"}`;
+// What a rate requires, as the app would say it to the cardholder.
+const REQUIRE_TEXT = { activation: "after you activate it", "issuer-booking": "when booked through the issuer", "preferred-rewards-tier": "for Preferred Rewards members" };
+// The decisions a person can make (review.DECISION_VALUES): how each shows, and the button that makes it.
+const DECISION = {
+  accept: { chip: "accepted", kind: "ok", button: "Accept" },
+  reject: { chip: "rejected", kind: "bad", button: "Reject" },
+};
+
+// What a rule requires and when it applies, as chips.
+// Which purchases a rule covers, as the app would name them.
+function ruleWhere(r) {
+  const list = labels(r.categories) + (r.hasOtherChoices ? " and more" : "");
+  if (r.selection === "choose") return `Your choice${r.picks > 1 ? " of " + r.picks : ""}: ${list}`;
+  if (r.selection === "top-spend") return `Your top category each cycle: ${list}`;
+  if (r.selection === "rotating") {
+    const named = [labels(r.categories), ...(r.merchants || [])].filter(Boolean).join(", ");
+    if (r.validFrom) return `Quarterly bonus, ${span(r)}: ${named || "nothing named"}`;
+    return named ? `Rotating: ${named}` : "Rotating bonus categories";
+  }
+  const at = (r.merchants || []).join(", ");
+  if (at) return list ? `${list}, also at ${at}` : `At ${at}`;
+  return list || "Any purchase";
+}
+// The small print under a rate: cap, requirements, tier, dates.
+function ruleTerms(r) {
+  const t = [];
+  if (r.paysWith) t.push(`when you pay with ${r.paysWith}`);
+  if (r.capAmount != null) t.push(`on up to $${(+r.capAmount).toLocaleString()} per ${r.capPeriod === "cycle" ? "billing cycle" : r.capPeriod}, then the base rate`);
+  else if (r.capUnknown) t.push("capped (the page doesn't say how much)");
+  r.requires.forEach((q) => t.push(REQUIRE_TEXT[q] || q));
+  if (r.tier) t.push(`${r.tier.replace("-", " ")} tier`);
+  if ((r.validFrom || r.validTo) && r.selection !== "rotating") t.push(span(r));  // a quarter's dates are in its name
+  if (r.firstMonths) t.push(`for the first ${r.firstMonths} months`);
+  return t.join("; ");
+}
+
+const REQUIRE_LABEL = { activation: "Activation", "issuer-booking": "Booking through the issuer's travel site", "preferred-rewards-tier": "Preferred Rewards membership" };
+function ruleKind(r) {
+  if (r.selection === "choose") return `You choose ${r.picks > 1 ? r.picks : "1"}`;
+  if (r.selection === "top-spend") return "Your top category each cycle";
+  if (r.selection === "rotating") return r.validFrom ? "Quarterly bonus" : "Rotating bonus, no dates";
+  if (r.categories.includes("everything-else")) return "Base rate";
+  if (r.categories.length) return "Fixed rate";
+  return r.paysWith ? `Paid with ${r.paysWith}` : "At named merchants";
+}
+function ruleCap(r) {
+  if (r.capAmount != null) return `$${(+r.capAmount).toLocaleString()} per ${r.capPeriod === "cycle" ? "billing cycle" : r.capPeriod}, then the base rate`;
+  return r.capUnknown ? "Capped, but the page doesn't say how much" : "No cap";
+}
+// A rule's values as the catalog will hold them, one per line. An empty value is shown too ("No cap", "None named"):
+// it's what the app will use, so it's as much to check as a filled one.
+function ruleFields(r) {
+  const row = (name, ...value) => [h("dt", { text: name }), h("dd", {}, value)];
+  const merchants = r.merchants || [];
+  const noCategories = r.selection === "rotating" ? "None named" : merchants.length ? "None" : "Any purchase";
+  return h("dl", { class: "fields" },
+    row("Categories", r.categories.length ? r.categories.map((id) => [chip(term(id).label), " "]) : noCategories),
+    r.hasOtherChoices ? row("Also", "More choices than the page lists") : null,
+    merchants.length ? row(r.categories.length ? "Also at" : "Only at", merchants.map((m) => [chip(m), " "])) : null,
+    row("Cap", ruleCap(r)),
+    row("Dates", r.validFrom || r.validTo ? span(r) : "Always"),
+    row("Requires", [r.paysWith, ...r.requires.map((q) => REQUIRE_LABEL[q] || q)].filter(Boolean).join(", ") || "Nothing"),
+    r.tier ? row("Tier", r.tier.replace("-", " ")) : null,
+    r.firstMonths ? row("Lasts", `The first ${r.firstMonths} months`) : null,
+    r.needs.length ? row("App asks", r.needs.map((n) => state.overview.catalog.needs[n] || n).join(" ")) : null);
+}
+
+// The card as the app will use it: one line per rate, best first and the base rate last. Accepted rules are what
+// gets published; waiting ones are faded; rejected ones are left out, as they will be in the app.
+function appPreview(rv) {
+  const rows = rv.rules.filter((x) => x.decision !== "reject")
+    .sort((a, b) => (a.rule.categories[0] === "everything-else") - (b.rule.categories[0] === "everything-else") || b.rule.rate - a.rule.rate);
+  if (!rows.length) return h("p", { class: "muted small", text: "Every rule is rejected: the app would know nothing about this card." });
+  const asks = [...new Set(rows.flatMap((x) => x.rule.needs))];
+  const base = rows.some((x) => x.rule.categories.includes("everything-else"));
+  return [
+    h("table", { class: "earn" },
+      h("thead", {}, h("tr", {}, h("th", { text: "Earns" }), h("th", { text: "On" }), h("th", { text: "" }))),
+      h("tbody", {}, rows.map((x) => {
+        const r = x.rule;
+        return h("tr", { class: x.decision ? "" : "waiting" },
+          h("td", { class: "rate", text: rateText(r) }),
+          h("td", {}, h("div", { text: ruleWhere(r) }), ruleTerms(r) ? h("div", { class: "small muted", text: ruleTerms(r) }) : null),
+          h("td", {}, x.decision ? chip(x.edited ? "accepted, fixed" : "accepted", "ok") : chip("waiting", "info")));
+      }))),
+    base ? null : h("p", { class: "small", style: "color: var(--warn)", text: "No base rate: the app won't know what everything else earns." }),
+    asks.length ? h("p", { class: "small" }, "The app asks: ", asks.map((n) => state.overview.catalog.needs[n] || n).join(" ")) : null,
+  ];
+}
+
+// Whether the card's bonuses add up (review.CARD_OPTIONS, saved in card-options.json), with what the page says about it.
+function stackingBox(id, d, rv) {
+  const on = !!d.options.bonusesStack, quotes = (d.page && d.page.stackingQuotes) || [];
+  const box = h("input", { type: "checkbox", checked: on, onchange: async (e) => {
+    e.target.disabled = true;
+    try { await api("POST", "/api/card-options", { cardId: id, name: "bonusesStack", value: e.target.checked }); await openCard(id, true); }
+    catch (err) { alert(err.message); e.target.checked = on; e.target.disabled = false; } } });
+  return h("div", { class: "fix" },
+    h("label", {}, box, " Bonuses add up on this card"),
+    h("p", { class: "small muted", text: "Turn on only when the card's terms say each bonus is on top of the base rate. The app then gives a purchase the base rate plus what every bonus covering it adds; off, it takes the best single rate. Saved in card-options.json." }),
+    quotes.length ? [h("p", { class: "small", text: "The page says:" }), quotes.map((q) => h("blockquote", { text: q }))]
+                  : h("p", { class: "small muted", text: "Nothing on the saved page says a bonus is on top of the base rate." }),
+    on ? stackedLines(rv) : null);
+}
+// With bonuses adding up: what a purchase earns where a quarter's bonus and a category's bonus both cover it (a 5%
+// quarter on dining and 3% dining: 1% + 4% + 2% = 7%). Only rules that aren't rejected, in the base rate's unit.
+function stackedLines(rv) {
+  const live = rv.rules.filter((x) => x.decision !== "reject").map((x) => x.rule);
+  const base = live.find((r) => r.selection === "fixed" && r.categories[0] === "everything-else" && !r.requires.length);
+  if (!base) return h("p", { class: "small", style: "color: var(--warn)", text: "Adding bonuses up needs the base rate, and this card has none." });
+  const extra = (r) => r.rate - base.rate, u = unitText(base);
+  const lines = [];
+  for (const q of live.filter((r) => r.selection === "rotating" && r.validFrom && r.unit === base.unit)) {
+    for (const id of q.categories) {
+      const also = live.filter((r) => r.selection === "fixed" && r.categories[0] === id && r.unit === base.unit && extra(r) > 0);
+      if (!also.length) continue;
+      const total = base.rate + extra(q) + also.reduce((sum, r) => sum + extra(r), 0);
+      lines.push(h("li", {}, `${term(id).label}, ${span(q)}: `, h("strong", { text: num(total) + u }),
+        ` (${num(base.rate)}${u} base + ${num(extra(q))}${u} quarterly bonus + ${also.map((r) => `${num(extra(r))}${u} ${term(id).label.toLowerCase()} bonus`).join(" + ")})`,
+        q.capAmount != null ? `; the quarterly bonus on up to $${(+q.capAmount).toLocaleString()} per ${q.capPeriod}` : ""));
+    }
+  }
+  return lines.length ? [h("p", { class: "small", text: "Where bonuses meet:" }), h("ul", { class: "small" }, lines)]
+                      : h("p", { class: "small muted", text: "No quarter's bonus covers a category with its own bonus yet, so nothing adds up beyond each rate." });
+}
+
+// One rule to review: the values the app will use, the quote they came from, and accept / reject / fix.
+function reviewRule(cardId, x) {
+  const r = x.rule, decided = DECISION[x.decision], fixArea = h("div", {});
+  const send = async (body) => {
+    await api("POST", "/api/review", { cardId, key: x.key, ...body });
+    await openCard(cardId, true); loadOverview();
+  };
+  const press = (decision) => async (e) => { e.target.disabled = true; try { await send({ decision }); } catch (err) { alert(err.message); e.target.disabled = false; } };
+  const fix = () => fill(fixArea, fixArea.childNodes.length ? null : fixForm(r, async (changes, vouch) => {
+    const more = r.selection === "fixed" ? changes.categories.length - 1 : 0;  // one rule per category: the rest are listed under this one
+    state.fixNotice = more > 0 ? { key: x.key, text: `Saved as ${more + 1} rules, one per category: this one and ${more} more listed right below it.` } : null;
+    try { await send({ decision: "edit", changes, vouch }); } catch (err) { state.fixNotice = null; throw err; }
+  }, () => fill(fixArea)));
+  const notice = state.fixNotice && state.fixNotice.key === x.key ? state.fixNotice.text : null;
+  if (notice) state.fixNotice = null;  // said once, on the card as it is redrawn after the save
+  return h("div", { class: "rule" + (x.decision === "accept" ? " accepted" : x.decision === "reject" ? " rejected" : "") },
+    h("div", { class: "head" }, h("span", { class: "rate", text: rateText(r) }), h("span", { class: "kind", text: ruleKind(r) })),
+    notice ? h("div", { class: "result ok", text: notice }) : null,
+    h("div", { class: "small", style: "margin-top: 4px" },
+      decided ? chip(decided.chip, decided.kind) : chip("waiting for review", "info"), " ",
+      x.splitFrom ? [chip("from your fix above", "info"), " "] : null,
+      x.added ? [chip(x.overrides ? "used anyway" : "added by you", "info"), " "] : null,
+      x.overrides ? [h("span", { title: "The checks said: " + x.overrides }, chip("checks said: " + x.overrides, "warn")), " "] : null,
+      x.edited ? [h("span", { title: "Extracted as: " + JSON.stringify({ categories: x.original.categories, rate: x.original.rate, unit: x.original.unit, capAmount: x.original.capAmount, requires: x.original.requires }) }, chip("fixed by you", "info")), " "] : null,
+      x.warnings.map((w) => [chip(w, "warn"), " "])),
+    ruleFields(r),
+    r.conditions.length ? h("ul", {}, r.conditions.map((t) => h("li", { text: t }))) : null,
+    h("p", { class: "said", text: "The page says" }),
+    h("blockquote", { text: x.quote }),
+    h("p", { class: "small", style: "margin: 6px 0 0" }, "Source: ",
+      pageLink(x.url, x.quote)),
+    h("div", { class: "actions" },
+      Object.entries(DECISION).map(([value, d]) => h("button", { type: "button", class: value === "accept" && !x.decision ? "primary" : value === "reject" ? "danger" : "",
+        disabled: x.decision === value && !x.edited, text: d.button, onclick: press(value) })),
+      r.verified === "calendar" ? null : h("button", { type: "button", text: "Fix…", title: "Change its category, rate, cap or requirements; the quote must still back it", onclick: fix }),
+      x.decision || x.added ? h("button", { type: "button", text: x.added ? "Remove" : "Undo", title: x.added ? "Takes the rule you added away" : "", onclick: press("undo") }) : null),
+    fixArea);
+}
+
+// The category checkboxes of the fix and add-rule forms, with "Add a category…": a category the catalog lacks is added to the
+// shared list (data/extra-categories.json), drawn at once and ticked. `values()` are the ticked ids.
+function categoryPicker(selected, onChange = () => {}) {
+  const chosen = new Set(selected), box = h("div", {}), area = h("div", {});
+  const draw = () => fill(box, h("div", { class: "chips", role: "group", "aria-label": "Categories" },
+    state.overview.catalog.categories.map((c) => h("button", { type: "button", class: "toggle", title: c.help, "data-label": c.label, "aria-pressed": String(chosen.has(c.id)),
+      onclick: (e) => { chosen.has(c.id) ? chosen.delete(c.id) : chosen.add(c.id); e.currentTarget.setAttribute("aria-pressed", String(chosen.has(c.id))); onChange(); } }, c.label)),
+    h("button", { type: "button", class: "toggle add", text: "+ New category", title: "Adds a category for every card", onclick: () => open() })));
+  const open = () => {
+    if (area.childNodes.length) return fill(area);
+    const label = h("input", { type: "text", placeholder: "Pet stores", style: "width: 180px" });
+    const words = h("input", { type: "text", placeholder: "pet store, veterinar", style: "width: 280px" });
+    const help = h("input", { type: "text", placeholder: "pet stores and veterinary care", style: "width: 280px" });
+    const error = h("div", {});
+    const add = async (e) => {
+      e.target.disabled = true; fill(error);
+      try {
+        const made = await api("POST", "/api/category", { label: label.value, words: words.value, help: help.value });
+        state.overview.catalog = made.catalog; chosen.add(made.id); draw(); fill(area); onChange();
+      } catch (err) { fill(error, h("div", { class: "result bad", text: err.message })); e.target.disabled = false; }
+    };
+    fill(area, h("div", { class: "fix" },
+      h("div", { class: "small muted", text: "Adds a category for every card. The words are what a quote about it says: a rule is filed under it only if its quote has one of them. The app has to list it too (RewardCategory.swift) before a catalog with it can ship." }),
+      h("div", { class: "row" }, h("label", {}, "Name ", label), h("label", {}, "Words, comma separated ", words), h("label", {}, "What it covers ", help)),
+      error, h("div", { class: "row" }, h("button", { type: "button", class: "primary", text: "Add category", onclick: add }), h("button", { type: "button", text: "Cancel", onclick: () => fill(area) }))));
+  };
+  draw();
+  return { element: h("div", {}, box, area), values: () => [...chosen] };
+}
+
+// The fields a person may fix on a rule (review.EDITABLE). The server checks the result against the quote.
+function fixForm(r, save, cancel) {
+  const cat = state.overview.catalog, error = h("div", {});
+  const cats = categoryPicker(r.categories);
+  const reqs = cat.requires.map((q) => h("input", { type: "checkbox", value: q, checked: r.requires.includes(q) }));
+  const rate = h("input", { type: "number", step: "0.01", min: "0", value: r.rate, style: "width: 90px" });
+  const unit = h("select", {}, h("option", { value: "percent", text: "% cash back" }), h("option", { value: "per-dollar", text: "points or miles per $1" }));
+  const capAmount = h("input", { type: "number", step: "1", min: "0", value: r.capAmount ?? "", placeholder: "no cap", style: "width: 110px" });
+  const capPeriod = h("select", {}, h("option", { value: "", text: "—" }), cat.periods.map((p) => h("option", { value: p, text: p === "cycle" ? "billing cycle" : p })));
+  const tier = h("select", {}, h("option", { value: "", text: "no tier" }), cat.tiers.map((t) => h("option", { value: t, text: t.replace("-", " ") })));
+  const paysWith = h("input", { type: "text", value: r.paysWith || "", placeholder: "PayPal, Apple Pay", style: "width: 160px" });
+  const merchants = h("input", { type: "text", value: (r.merchants || []).join(", "), placeholder: "Amazon, Costco", style: "width: 240px" });
+  unit.value = r.unit; capPeriod.value = r.capPeriod || ""; tier.value = r.tier || "";
+  const submit = (vouch) => async (e) => {
+    const button = e.target; button.disabled = true; fill(error);
+    const cap = capAmount.value === "" ? null : +capAmount.value;
+    try {
+      await save({
+        categories: cats.values(), rate: +rate.value, unit: unit.value,
+        capAmount: cap, capPeriod: cap == null ? null : capPeriod.value || null,
+        requires: reqs.filter((b) => b.checked).map((b) => b.value), tier: tier.value || null,
+        paysWith: paysWith.value.trim() || null, merchants: merchants.value.split(",").map((m) => m.trim()).filter(Boolean),
+      }, vouch);
+    } catch (err) {
+      fill(error, h("div", { class: "result bad", text: err.message }),
+        err.canVouch ? h("div", { class: "row" }, h("button", { type: "button", class: "danger", text: "Use it anyway", title: "You've checked the page: saves it as written, marked as used against the checks", onclick: submit(true) })) : null);
+      button.disabled = false;
+    }
+  };
+  return h("div", { class: "fix" },
+    h("div", { class: "small muted", text: r.selection === "fixed" ? "A fixed rate has one category, or none if it's for a way of paying or named merchants. Tick several and it becomes one rule per category." : `This rule is "${r.selection}": tick every category it offers.` }),
+    cats.element,
+    h("div", { class: "row" }, h("label", {}, "Rate ", rate), h("label", {}, "Unit ", unit), h("label", {}, "Cap $ ", capAmount), h("label", {}, "per ", capPeriod), h("label", {}, "Tier ", tier)),
+    h("div", { class: "reqs" }, "Requires: ", cat.requires.map((q, i) => h("label", {}, reqs[i], q)), h("label", {}, "paying with ", paysWith)),
+    h("div", { class: "row" }, h("label", {}, "Only at ", merchants)),
+    error,
+    h("div", { class: "row" }, h("button", { type: "button", class: "primary", text: "Save and accept", onclick: submit(false) }), h("button", { type: "button", text: "Cancel", onclick: cancel })));
+}
+
+// The page a card is read from, with a way to point it at another (url-overrides.json and the seed), then fetch it.
+function pageAddress(id, c) {
+  const area = h("div", {}), busy = state.job && state.job.state === "running";
+  const link = /^https?:\/\//.test(c.sourceUrl) ? h("a", { href: c.sourceUrl, target: "_blank", rel: "noopener noreferrer", text: c.sourceUrl }) : c.sourceUrl;
+  const change = () => {
+    if (area.childNodes.length) return fill(area);
+    const input = h("input", { type: "url", value: c.sourceUrl, style: "width: 100%" }), error = h("div", {});
+    const save = (fetchAfter) => async (e) => {
+      e.target.disabled = true; fill(error);
+      try {
+        await api("POST", "/api/card-url", { cardId: id, url: input.value });
+        await loadOverview();
+        if (fetchAfter) { await jobFor("fetch", id); }
+        await openCard(id, true);
+      } catch (err) { fill(error, h("div", { class: "result bad", text: err.message })); e.target.disabled = false; }
+    };
+    fill(area, h("div", { class: "fix" },
+      h("label", {}, "The page to read for this card", input),
+      h("div", { class: "small muted", text: "Saved in url-overrides.json, so rebuilding the seed keeps it. Paste the card's own page: the address that opens it in your browser." }),
+      error,
+      h("div", { class: "row" }, h("button", { type: "button", class: "primary", disabled: busy, text: "Save and fetch", onclick: save(true) }),
+        h("button", { type: "button", text: "Save only", onclick: save(false) }), h("button", { type: "button", text: "Cancel", onclick: () => fill(area) }))));
+    input.focus();
+  };
+  return [h("p", { class: "small" }, link, " ", h("button", { type: "button", text: "Change…", title: "Read another page for this card", onclick: change })), area];
+}
+
+// A rule a person adds (the model missed it) or uses although the checks rejected it: every field of a rule, and its quote.
+// The server checks it like any proposal; when the checks don't back it, it says why and offers to use it anyway.
+const RULE_DEFAULTS = { categories: [], selection: "fixed", picks: null, hasOtherChoices: false, rate: "", unit: "percent", capAmount: null, capPeriod: null,
+  requires: [], paysWith: null, merchants: [], validFrom: null, validTo: null, firstMonths: null, tier: null, quote: "", conditions: [] };
+function ruleForm(initial, pageLines, save, cancel, note) {
+  const r = { ...RULE_DEFAULTS, ...initial }, cat = state.overview.catalog, error = h("div", {});
+  const cats = categoryPicker(r.categories);
+  const reqs = cat.requires.map((q) => h("input", { type: "checkbox", value: q, checked: r.requires.includes(q) }));
+  const selection = h("select", {}, [["fixed", "Fixed: one category, or a way of paying or merchants"], ["choose", "You choose the categories"],
+    ["top-spend", "The card picks your top-spend categories"], ["rotating", "Rotating bonus categories"]].map(([v, t]) => h("option", { value: v, text: t })));
+  const picks = h("input", { type: "number", step: "1", min: "1", value: r.picks ?? "", style: "width: 70px" });
+  const other = h("input", { type: "checkbox", checked: !!r.hasOtherChoices });
+  const rate = h("input", { type: "number", step: "0.01", min: "0", value: r.rate, style: "width: 90px" });
+  const unit = h("select", {}, h("option", { value: "percent", text: "% cash back" }), h("option", { value: "per-dollar", text: "points or miles per $1" }));
+  const capAmount = h("input", { type: "number", step: "1", min: "0", value: r.capAmount ?? "", placeholder: "no cap", style: "width: 110px" });
+  const capPeriod = h("select", {}, h("option", { value: "", text: "—" }), cat.periods.map((p) => h("option", { value: p, text: p === "cycle" ? "billing cycle" : p })));
+  const tier = h("select", {}, h("option", { value: "", text: "no tier" }), cat.tiers.map((t) => h("option", { value: t, text: t.replace("-", " ") })));
+  const paysWith = h("input", { type: "text", value: r.paysWith || "", placeholder: "PayPal, Apple Pay", style: "width: 160px" });
+  const merchants = h("input", { type: "text", value: (r.merchants || []).join(", "), placeholder: "Amazon, Costco", style: "width: 240px" });
+  const validFrom = h("input", { type: "date", value: r.validFrom || "" }), validTo = h("input", { type: "date", value: r.validTo || "" });
+  const firstMonths = h("input", { type: "number", step: "1", min: "1", value: r.firstMonths ?? "", placeholder: "always", style: "width: 80px" });
+  const conditions = h("textarea", { placeholder: "One sentence per line, copied from the page: exclusions and limits on this rate" }); conditions.value = (r.conditions || []).join("\n");
+  const quote = h("textarea", { placeholder: "Copy the sentence that states this rate from the page" }); quote.value = r.quote || "";
+  const pick = h("select", {}, h("option", { value: "", text: "Insert a rate sentence from the page…" }),
+    pageLines.map((l, i) => h("option", { value: String(i), text: l.length > 110 ? l.slice(0, 110) + "…" : l })));
+  pick.onchange = () => { if (pick.value !== "") { quote.value = pageLines[+pick.value]; pick.value = ""; } };
+  selection.value = r.selection; unit.value = r.unit; capPeriod.value = r.capPeriod || ""; tier.value = r.tier || "";
+  const fields = () => {
+    const num = (el) => (el.value === "" ? null : +el.value), cap = num(capAmount), lines = (t) => t.split("\n").map((x) => x.trim()).filter(Boolean);
+    return { categories: cats.values(), selection: selection.value,
+      picks: selection.value === "choose" || selection.value === "top-spend" ? num(picks) : null,
+      hasOtherChoices: selection.value === "choose" || selection.value === "top-spend" ? other.checked : false,
+      rate: +rate.value, unit: unit.value, capAmount: cap, capPeriod: cap == null ? null : capPeriod.value || null,
+      requires: reqs.filter((b) => b.checked).map((b) => b.value), tier: tier.value || null,
+      paysWith: paysWith.value.trim() || null, merchants: merchants.value.split(",").map((m) => m.trim()).filter(Boolean),
+      validFrom: validFrom.value || null, validTo: validTo.value || null, firstMonths: num(firstMonths),
+      conditions: lines(conditions.value), quote: quote.value.trim() };
+  };
+  const submit = (vouch) => async (e) => {
+    const button = e.target; button.disabled = true; fill(error);
+    try { await save(fields(), vouch); }
+    catch (err) {
+      fill(error, h("div", { class: "result bad", text: err.message }),
+        err.canVouch ? h("div", { class: "row" }, h("button", { type: "button", class: "danger", text: "Use it anyway", title: "Saves it as written; it will be marked as used against the checks", onclick: submit(true) })) : null);
+      button.disabled = false;
+    }
+  };
+  return h("div", { class: "fix" },
+    note ? h("div", { class: "small muted", text: note }) : null,
+    h("div", { class: "row" }, h("label", {}, "Kind ", selection)),
+    cats.element,
+    h("div", { class: "row" }, h("label", {}, "Picks ", picks), h("label", { style: "display: flex; flex-direction: row; gap: 6px; align-items: center" }, other, "the page lists more choices than these"), h("span", { class: "small muted", text: "(only for the kinds where you or the card pick)" })),
+    h("div", { class: "row" }, h("label", {}, "Rate ", rate), h("label", {}, "Unit ", unit), h("label", {}, "Cap $ ", capAmount), h("label", {}, "per ", capPeriod), h("label", {}, "Tier ", tier)),
+    h("div", { class: "reqs" }, "Requires: ", cat.requires.map((q, i) => h("label", {}, reqs[i], q)), h("label", {}, "paying with ", paysWith)),
+    h("div", { class: "row" }, h("label", {}, "Only at ", merchants)),
+    h("div", { class: "row" }, h("label", {}, "From ", validFrom), h("label", {}, "to ", validTo), h("label", {}, "First months ", firstMonths)),
+    h("label", {}, "Conditions", conditions),
+    h("label", {}, "The page says", quote), pageLines.length ? pick : null,
+    error,
+    h("div", { class: "row" }, h("button", { type: "button", class: "primary", text: "Add and accept", onclick: submit(false) }), h("button", { type: "button", text: "Cancel", onclick: cancel })));
+}
+// "Add a rule" for a rule the model missed, and, beside each proposal the checks rejected, "Use anyway…".
+function addRule(cardId, d, initial, area, note) {
+  const lines = (d.page && d.page.rateLines) || [];
+  const close = () => fill(area);
+  fill(area, ruleForm(initial || {}, lines, async (rule, vouch) => {
+    await api("POST", "/api/review", { cardId, decision: "add", rule, vouch });
+    await openCard(cardId, true); loadOverview();
+  }, close, note));
+  area.scrollIntoView({ block: "nearest" });
+}
+// What the checks threw out: each proposal with why, to use anyway if the page does say it, and a re-check that
+// needs no model, since the checks improve and a saved extraction shouldn't need a new run to benefit.
+function rejectedList(cardId, d) {
+  const cand = d.candidate, busy = state.job && state.job.state === "running";
+  if (!cand || !cand.rejected.length) return h("p", { class: "small muted", text: "The checks rejected nothing." });
+  const recheck = h("button", { type: "button", text: "Re-check without the model", title: "Runs these proposals through the checks again as they are now; what passes becomes a rule to review",
+    onclick: async (e) => {
+      e.target.disabled = true;
+      try { const r = await api("POST", `/api/card/${encodeURIComponent(cardId)}/recheck`, {}); await openCard(cardId, true); loadOverview();
+            if (!r.gained) alert("Nothing more passes the checks."); }
+      catch (err) { alert(err.message); e.target.disabled = false; } } });
+  return [h("h3", { text: `Rejected by the checks (${cand.rejected.length})` }),
+    h("p", { class: "small muted", style: "margin-top: 0", text: "The model proposed these and the page doesn't back them, as the checks read it. If the page does say it, use it anyway: you fill in what it says, and it is kept as your decision." }),
+    h("div", { class: "row", style: "margin-bottom: 8px" }, recheck),
+    cand.rejected.map((x) => {
+      const area = h("div", {});
+      return h("div", { class: "rule rejected" }, h("div", { class: "what", text: x.reason }),
+        h("blockquote", { text: x.rule ? (x.rule.quote || JSON.stringify(x.rule)) : x.cardCondition }),
+        x.rule ? h("div", { class: "actions" }, h("span", { class: "small muted", text: x.rule.rate != null ? `${num(x.rule.rate)}${unitText(x.rule)} · ${(x.rule.categories || []).map((id) => term(id).label).join(", ") || "no category"}` : "" }),
+          h("button", { type: "button", disabled: busy, text: "Use anyway…", title: "Opens the rule as proposed, for you to correct and add",
+            onclick: () => (area.childNodes.length ? fill(area) : addRule(cardId, d, x.rule, area, "As the model proposed it. Fix what it got wrong; if the checks still don't back it you can use it anyway."))})) : null,
+        area);
+    })];
+}
+
+// OpenCard's rates for the card beside ours: a second opinion from opencardai.com (opencard.py), never published.
+function openCardBox(c, oc, extracted) {
+  const fetched = state.overview && state.overview.opencard;
+  if (!oc) return fetched ? [h("h3", { text: "OpenCard" }), h("p", { class: "small muted", text: "OpenCard has no card that matches this one. inputs/opencard-ids.json pairs a card by hand." })] : null;
+  const unit = c.rewardKind === "cashback" ? "%" : "×";
+  return [
+    h("h3", {}, "OpenCard ", !extracted ? null : oc.differs ? chip(`${oc.differs} differ`, "warn") : chip("same rates", "ok")),
+    h("p", { class: "small muted", style: "margin-top: 0" }, "What ",
+      h("a", { href: oc.url, target: "_blank", rel: "noopener", text: oc.name }),
+      ` lists${oc.lastVerified ? ", checked by OpenCard on " + oc.lastVerified : ""}. ` +
+      (extracted ? "Only the rate and its category are compared: OpenCard gives no caps or conditions to check." : "Nothing of ours to compare yet: extract this card first.")),
+    h("table", { class: "small" }, h("tbody", {}, oc.rows.map((r) => h("tr", {},
+      h("td", { class: "mono", text: `${r.rate}${unit}` }),
+      h("td", {}, h("div", { class: "stack" }, h("strong", { text: r.category }), r.notes ? h("span", { class: "muted", text: r.notes }) : null)),
+      h("td", {}, !extracted ? null : r.agrees ? chip("we have it", "ok") : chip("not in ours", "warn")))))),
+    extracted && oc.onlyOurs.length ? h("p", { class: "small" }, h("strong", { text: "Ours, not on OpenCard: " }), oc.onlyOurs.join("; ")) : null,
+    h("p", { class: "small muted", text: oc.attribution }),
+  ];
+}
+
+async function openCard(id, quiet) {
+  state.open = id; renderRows();
+  const drawer = $("drawer"); drawer.hidden = false;
+  if (!quiet) drawer.replaceChildren(h("p", { class: "muted", text: "Loading…" }));
+  let d;
+  try { d = await api("GET", "/api/card/" + encodeURIComponent(id)); } catch (e) { drawer.replaceChildren(h("p", { text: e.message })); return; }
+  const c = d.card, cand = d.candidate, rv = d.review, busy = state.job && state.job.state === "running";
+  const scroll = drawer.scrollTop;
+  const tryOut = h("div", {}), addArea = h("div", {});
+  const tryBtn = h("button", { type: "button", disabled: !d.page, text: "Try the model on this page", onclick: async () => {
+    tryBtn.disabled = true; tryOut.replaceChildren(h("p", { class: "muted", text: "Asking the model about the first part of the page… nothing is saved." }));
+    try { renderTry(tryOut, await api("POST", `/api/card/${encodeURIComponent(id)}/try`, {})); } catch (e) { tryOut.replaceChildren(h("div", { class: "result bad", text: e.message })); }
+    tryBtn.disabled = false; } });
+  fill(drawer,
+    h("div", { class: "row", style: "justify-content: space-between; align-items: start" },
+      h("div", {}, h("strong", { style: "font-size: 17px", text: c.name }), h("div", { class: "small muted", text: `${c.issuer} · ${c.network} · ${c.rewardKind}${c.annualFee ? " · $" + c.annualFee + " annual fee" : " · no annual fee"}` })),
+      h("button", { type: "button", text: "Close", onclick: () => { state.open = null; drawer.hidden = true; renderRows(); } })),
+    c.needsInfo ? h("div", { class: "result", style: "background: var(--warn-bg); color: var(--warn)", text: "Needs info (needs-info.json): " + c.needsInfo }) : null,
+    pageAddress(id, c),
+    h("div", { class: "row" },
+      h("button", { type: "button", disabled: busy, text: "Fetch this page", onclick: () => jobFor("fetch", id) }),
+      h("button", { type: "button", disabled: busy || !d.page, text: "Extract rules again", title: "Asks the model about this page again, even if nothing changed", onclick: () => jobFor("extract", id, true) }),
+      tryBtn),
+    h("div", { id: "cardJob" }),
+    tryOut,
+    cand && cand.note ? h("div", { class: "result", style: "background: var(--warn-bg); color: var(--warn)", text: cand.note }) : null,
+    h("h3", { text: "In the app" }),
+    rv && rv.rules.length ? appPreview(rv) : h("p", { class: "muted small", text: cand ? "No rules found on this page." : "Not extracted yet: fetch the page, then extract its rules." }),
+    rv && rv.rules.length ? stackingBox(id, d, rv) : null,
+    openCardBox(c, d.opencard, !!cand),
+    colorBox(id, d.color),
+    rv && rv.cardConditions.length ? [h("h3", { text: "Applies to the whole card" }), h("ul", { class: "small" }, rv.cardConditions.map((t) => h("li", { text: t })))] : null,
+    rv ? [
+      h("h3", { text: `Review · ${rv.counts.waiting} waiting · ${rv.counts.accept} accepted · ${rv.counts.reject} rejected` }),
+      rv.rules.length ? h("p", { class: "small muted", style: "margin-top: 0", text: "Passing the checks means a rule's quote is on the page, not that the rule is right. Read each quote, then accept, reject, or fix what the rule says. Decisions are saved in review-decisions.json (committed); if a new extraction changes a rule, it waits again." }) : null,
+      rv.warnings.length ? h("div", { class: "result", style: "background: var(--warn-bg); color: var(--warn)", text: "Worth a look (every rate is on the page, but they can't all be right):\n" + rv.warnings.join("\n") }) : null,
+      rv.rules.map((x) => reviewRule(id, x)),
+      h("div", { class: "row", style: "margin: 6px 0" }, h("button", { type: "button", text: "Add a rule…", title: "For a rate the model missed: you say what the page says",
+        onclick: () => (addArea.childNodes.length ? fill(addArea) : addRule(id, d, null, addArea, "Copy the sentence that states the rate from the page, then say what it means. The same checks run; if they don't back it, you can still use it."))})),
+      addArea,
+      rejectedList(id, d),
+    ] : null,
+    cand ? h("details", {}, h("summary", { text: "Extraction details" }),
+      h("p", { class: "small" }, chip(cand.status, extractKind[cand.status] ?? ""), ` ${cand.model || ""}${cand.promptVersion ? " · prompt " + cand.promptVersion : ""}`),
+      cand.stats && cand.stats.calls ? h("p", { class: "small muted", text: `Cost: ${cand.stats.calls} model call${cand.stats.calls === 1 ? "" : "s"}, ${cand.stats.seconds}s, ${cand.stats.promptTokens.toLocaleString()} prompt tokens${cand.stats.cachedTokens ? " (" + cand.stats.cachedTokens.toLocaleString() + " cached)" : ""}, ${cand.stats.replyTokens.toLocaleString()} reply tokens${cand.stats.reasoningTokens ? " (" + cand.stats.reasoningTokens.toLocaleString() + " reasoning)" : ""}` }) : null,
+      cand.errors && cand.errors.length ? h("div", { class: "result bad", text: "The model call failed:\n\n" + cand.errors.join("\n\n") }) : null,
+      null) : null,
+    h("details", {}, h("summary", { text: "Page" }),
+      d.fetch ? h("p", { class: "small" }, chip(d.fetch.lastStatus, fetchKind[d.fetch.lastStatus] ?? "warn"), ` ${(d.fetch.textChars || 0).toLocaleString()} characters · changed ${d.fetch.changedAt || "-"}${d.fetch.embedded ? " · text comes from the page's embedded data" : ""}`)
+              : h("p", { class: "muted small", text: "Not fetched yet." }),
+      d.page ? [h("details", {}, h("summary", { text: `Lines that look like rates (${d.page.rateLineCount})` }), h("pre", { text: d.page.rateLines.join("\n") || "none" })),
+                h("details", {}, h("summary", { text: "Start of the page" }), h("pre", { text: d.page.head }))] : null));
+  if (quiet) drawer.scrollTop = scroll;
+  renderCardJob();
+}
+const colorStatus = { ok: "the model chose an image", "no-card": "none of the images is the card", "no-images": "no card images on its page",
+                      failed: "the model's answer broke a check" };
+function colorBox(id, col) {
+  const box = h("div", {}), p = col.proposal, decided = col.decision;
+  const typed = h("input", { type: "text", placeholder: "#RRGGBB", value: (decided && decided.color) || (p && p.color) || "", style: "width: 100px", "aria-label": "Card color" });
+  const send = async (decision, color) => {
+    try { await api("POST", "/api/color", { cardId: id, decision, color }); await loadOverview(); openCard(id, true); }
+    catch (e) { alert(e.message); }
+  };
+  const verdict = decided ? (decided.decision === "accept" ? chip(`accepted ${decided.color}`, "ok") : chip("rejected", "bad")) : null;
+  fill(box,
+    h("h3", { text: "Card color" }),
+    h("div", { class: "row" }, swatch(col.shown), h("span", { class: "small", text: col.accepted
+      ? `In the app: ${col.accepted}, as accepted.` : col.bankColor ? `In the app: its bank's color, ${col.bankColor}, until one is accepted.` : "In the app: gray, until one is accepted (its bank has no color in bank-colors.json)." })),
+    p ? h("div", { class: "rule" + (decided && !col.waiting ? (decided.decision === "accept" ? " accepted" : " rejected") : "") },
+      h("div", { class: "head" }, p.color ? swatch(p.color) : null, h("span", { class: "what", text: p.color ? `Proposed ${p.color}` : colorStatus[p.status] || p.status }),
+        h("span", { class: "small muted", text: `${p.model} · ${p.proposedAt}` }), col.waiting ? chip("waiting", "info") : verdict),
+      p.error ? h("div", { class: "result bad", text: p.error }) : null,
+      col.images.length ? h("div", { class: "art" }, col.images.map((img, n) => h("figure", { class: img.chosen ? "chosen" : "" },
+        h("img", { src: img.data, alt: `Image ${n + 1}` }), h("figcaption", { text: `${n + 1}${img.chosen ? " · chosen" : ""}` })))) : null,
+      h("div", { class: "actions" },
+        p.color ? h("button", { type: "button", class: "primary", text: "Accept", onclick: () => send("accept") }) : null,
+        h("button", { type: "button", text: "Reject", title: "No color of its own: the app shows its bank's", onclick: () => send("reject") }),
+        typed, h("button", { type: "button", text: "Use this color", onclick: () => send("accept", typed.value.trim()) })))
+      : h("div", { class: "row" }, h("span", { class: "small muted", text: col.imagesNoted ? "Not read yet: Read card colors › Ticked, or type one." : "No card images noted yet: fetch the page (Note card images, for a card fetched before)." }),
+          verdict, typed, h("button", { type: "button", text: "Use this color", onclick: () => send("accept", typed.value.trim()) })));
+  return box;
+}
+function renderTry(el, r) {
+  const parts = [h("p", { class: "small muted", text: `${r.chunks} part(s) of the page could state a rate; this used the first. Prompt ${(r.promptChars || 0).toLocaleString()} characters.${r.seconds != null ? " Answered in " + r.seconds + "s." : ""}` })];
+  if (r.meta && r.meta.finishReason !== undefined) parts.push(h("p", { class: "small muted", text: `Ended with "${r.meta.finishReason}" · ${((r.meta.usage || {}).completion_tokens ?? "?")} of ${r.meta.maxTokens} reply tokens used${r.meta.reasoningChars ? " · " + r.meta.reasoningChars + " characters of reasoning text" : ""}` }));
+  if (r.message) parts.push(h("div", { class: "result ok", text: r.message }));
+  if (r.error) parts.push(h("div", { class: "result bad", text: r.error }));
+  if (r.reply != null) parts.push(h("details", { open: !r.rules }, h("summary", { text: `The model's raw reply (${r.replyChars} characters)` }), h("pre", { text: r.reply })));
+  for (const x of r.rules || []) parts.push(h("div", { class: "rule" + (x.problem ? " rejected" : "") },
+    h("div", { class: "what", text: x.problem ? "Would be rejected: " + x.problem : "Would be kept" }), h("blockquote", { text: x.rule.quote || JSON.stringify(x.rule) })));
+  for (const x of r.cardConditions || []) parts.push(h("div", { class: "rule" + (x.problem ? " rejected" : "") }, h("div", { class: "what", text: (x.problem ? "Card-wide sentence would be dropped: " + x.problem : "Card-wide sentence would be kept") }), h("blockquote", { text: x.text })));
+  fill(el, parts);
+}
+async function jobFor(kind, id, force) {
+  if (!(await saveSettings())) return;
+  try { state.logNext = 0; $("log").replaceChildren(); applyJob(await api("POST", "/api/job", { kind, which: "ids", ids: [id], force: !!force })); startPolling(); }
+  catch (e) { alert(e.message); }
+}
+
+// ---------- catalog ----------
+$("publish").onclick = async (e) => {
+  e.target.disabled = true;
+  try {
+    const p = await api("POST", "/api/publish");
+    $("publishResult").hidden = false;
+    $("publishResult").textContent = `Catalog version ${p.version}: wrote ${p.rules} accepted rule${p.rules === 1 ? "" : "s"} on ${p.cards} card${p.cards === 1 ? "" : "s"} to ${p.file} (${p.publishedAt})` +
+      (p.kept.length ? `. Kept as published, because the new rules would lose ${p.kept.reduce((n, c) => n + c.lost, 0)} published rule(s): ${p.kept.map((c) => `${c.id} (${c.status || "no status"})`).join(", ")}` : "");
+  } catch (err) { alert(err.message); }
+  e.target.disabled = false;
+};
+
+// ---------- benchmark ----------
+// The By card columns: the saved results, OpenCard, the latest run and the one picked in Compare with (the one before the
+// latest until another is picked; the pick is kept in this browser).
+function benchColumns(data) {
+  const fixed = data.runs.filter(fixedRow), runs = data.runs.filter((r) => !fixedRow(r));
+  const latest = runs[0], others = runs.slice(1);
+  let chosen = others.find((r) => r.id === localStorage.getItem("benchCompare")) || others[0];
+  fill($("benchCompare"), others.length ? others.map((r) => h("option", { value: r.id, text: `${runName(r)} · ${when(r)}` })) : h("option", { value: "", text: "no other run" }));
+  $("benchCompare").disabled = !others.length;
+  if (chosen) $("benchCompare").value = chosen.id;
+  return [...fixed, latest, chosen].filter(Boolean);
+}
+state.tab = "catalog"; state.bench = null; state.benchTicked = new Set(); state.benchDone = -1;
+
+function showTab(name) {
+  state.tab = name;
+  document.querySelectorAll("[data-tab]").forEach((el) => { el.hidden = el.dataset.tab !== name; });
+  document.querySelectorAll("[data-tab-button]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tabButton === name)));
+  $("drawer").hidden = true; $("drawer").dataset.bench = ""; state.open = null;
+  history.replaceState(null, "", { bench: "#benchmark", settings: "#settings" }[name] || location.pathname);
+  if (name === "bench") loadBench().catch((e) => showResult($("benchResult"), false, e.message));
+  else if (name === "catalog") renderRows();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll("[data-tab-button]").forEach((b) => { b.onclick = () => showTab(b.dataset.tabButton); });
+
+async function loadBench() {
+  const data = await api("GET", "/api/bench");
+  showRestart(data.restart);
+  const first = !state.bench;
+  state.bench = data;
+  const current = $("benchSource").value;
+  $("benchSource").replaceChildren(...data.sources.map((s) => h("option", { value: s.name, text: s.name ? `Profile: ${s.label} · ${s.settings.model}` : `Current settings · ${s.settings.model}` })));
+  if (data.sources.some((s) => s.name === current)) $("benchSource").value = current;
+  if (first) fillBenchSettings();
+  renderBench();
+}
+
+function benchSource() { return state.bench.sources.find((s) => s.name === $("benchSource").value) || state.bench.sources[0]; }
+function fillBenchSettings() {
+  const s = benchSource().settings;
+  $("benchModel").value = s.model; $("benchChunk").value = s.chunkChars; $("benchFollowUps").value = String(s.followUps);
+  $("benchMaxTokens").value = s.maxTokens; $("benchResponseMode").value = s.responseMode;
+  $("benchTemperature").value = s.temperature ?? ""; $("benchReasoning").value = s.reasoning || ""; $("benchExtra").value = s.extraBody; $("benchSuffix").value = s.promptSuffix;
+  syncBenchSpeed(); renderBenchSummary();
+  $("benchServer").textContent = `Server: ${s.baseUrl}${s.apiKeySet ? " · with its saved key" : ""} · reply-limit field ${s.tokenField} · time limit ${s.timeoutSeconds}s, from ${benchSource().name ? "the profile" : "the current settings"}.`;
+}
+$("benchSource").onchange = fillBenchSettings;
+function renderBenchSummary() {
+  const temp = $("benchTemperature").value.trim(), extra = $("benchExtra").value.trim(), suffix = $("benchSuffix").value.trim();
+  const speed = $("benchSpeed").value;
+  $("benchSummary").textContent = [speed ? $("benchSpeed").selectedOptions[0].text : "custom", `page text ${(+$("benchChunk").value).toLocaleString()}`, `follow-ups ${$("benchFollowUps").value === "true" ? "on" : "off"}`,
+    `reply limit ${$("benchMaxTokens").value}`, temp === "" ? "model's temperature" : `temperature ${temp}`,
+    $("benchReasoning").value ? `reasoning ${$("benchReasoning").value}` : "model's reasoning", extra || null, suffix ? `"${suffix}"` : null].filter(Boolean).join(" · ");
+}
+$("benchMore").addEventListener("input", renderBenchSummary);
+
+function settingsText(run) {
+  const s = run.settings;
+  if (run.reference) return "only rates and categories: OpenCard gives no caps or conditions";
+  if (!s) return run.note || "";
+  return [`page text ${(+s.chunkChars).toLocaleString()}`, `follow-ups ${s.followUps ? "on" : "off"}`, s.responseMode, `reply limit ${s.maxTokens}`,
+    s.temperature === null ? "no temperature" : `temperature ${s.temperature}`, s.reasoning ? `reasoning ${s.reasoning}` : null, s.extraBody || null, s.promptSuffix ? `suffix "${s.promptSuffix}"` : null,
+    run.profile ? `profile ${run.profile}` : null].filter(Boolean).join(" · ");
+}
+const pct = (x) => (x === null || x === undefined ? "–" : x.toFixed(2));
+const minutes = (s) => (s >= 60 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.round(s)}s`);
+const RUN_STATE = { running: "info", done: "ok", stopped: "warn", failed: "bad", interrupted: "warn" };
+const runName = (run) => run.id === "saved" ? "Saved results" : (run.label || run.model);
+const fixedRow = (run) => run.id === "saved" || run.reference; // the saved results and OpenCard: not runs, so no state, no delete
+const when = (run) => run.startedAt ? new Date(run.startedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+
+function renderBench() {
+  const data = state.bench; if (!data) return;
+  const busy = state.job && state.job.state === "running";
+  const scored = data.cards.filter((c) => c.hasPage);
+  $("benchAll").textContent = `Run every card (${scored.length})`;
+  $("benchAll").disabled = busy || !scored.length;
+  $("benchTicked").disabled = busy || !state.benchTicked.size;
+  $("benchTickCount").textContent = `${state.benchTicked.size} ticked`;
+  const last = data.runs.find((r) => !fixedRow(r) && r.state === "done" && r.score.totals.cards);
+  if (last) $("benchAll").title = `The last finished run took ${minutes(last.score.totals.seconds)} for ${last.score.totals.cards} cards with ${last.model}.`;
+
+  fill($("benchRuns"), data.runs.map((run) => {
+    const t = run.score.totals;
+    return h("tr", {},
+      h("td", {}, h("div", { class: "stack" }, h("strong", { text: runName(run) }),
+        h("span", { class: "small muted", text: [run.reference ? `fetched ${when(run)}` : when(run), `${t.cards} of ${data.cards.length} cards`, fixedRow(run) ? run.note : null].filter(Boolean).join(" · ") }),
+        fixedRow(run) ? null : chip(run.state, RUN_STATE[run.state] || ""),
+        run.skipped && run.skipped.length ? h("span", { class: "small muted", text: `skipped (no saved page): ${run.skipped.join(", ")}` }) : null,
+        run.error ? h("span", { class: "small", style: "color: var(--bad)", text: run.error }) : null)),
+      h("td", {}, h("div", { class: "stack" }, h("span", { class: "mono", text: run.model || "–" }),
+        h("span", { class: "small muted", text: settingsText(run) + (run.promptVersion ? ` · prompt ${run.promptVersion}` : "") }))),
+      h("td", {}, h("span", { class: "score" }, pct(t.recall), " ", h("small", { text: `${t.found}/${t.expected}` }))),
+      h("td", {}, h("span", { class: "score" }, pct(t.precision), " ", h("small", { text: `${t.precise}/${t.accepted}` }))),
+      h("td", { text: String(t.calls) }),
+      h("td", { text: t.seconds ? minutes(t.seconds) : "–" }),
+      h("td", { class: "small", text: t.promptTokens || t.replyTokens ? `${t.promptTokens.toLocaleString()} · ${t.replyTokens.toLocaleString()}` : "–" }),
+      h("td", {}, fixedRow(run) ? null : h("button", { type: "button", class: "danger", disabled: run.state === "running", text: "Delete", onclick: async () => {
+        if (!confirm(`Delete the run "${runName(run)}" and its results?`)) return;
+        try { await api("POST", `/api/bench/${encodeURIComponent(run.id)}/delete`, {}); await loadBench(); } catch (e) { alert(e.message); }
+      } })));
+  }));
+
+  const columns = benchColumns(data);
+  fill($("benchHead"), h("tr", {}, h("th", { class: "check" }), h("th", { text: "Card" }), h("th", { text: "Expected" }),
+    columns.map((run) => h("th", { title: settingsText(run) }, h("div", { class: "stack" }, h("span", { text: runName(run) }), h("span", { class: "small muted", text: fixedRow(run) ? "" : when(run) }))))));
+  fill($("benchRows"), data.cards.map((c) => {
+    const box = h("input", { type: "checkbox", "aria-label": "Tick " + c.name, disabled: !c.hasPage,
+      onchange: (e) => { e.target.checked ? state.benchTicked.add(c.id) : state.benchTicked.delete(c.id); renderBench(); } });
+    box.checked = state.benchTicked.has(c.id);
+    return h("tr", {},
+      h("td", { class: "check" }, box),
+      h("td", {}, h("div", { class: "stack" }, h("strong", { text: c.name }), h("span", { class: "small muted", text: c.issuer }),
+        !c.hasPage ? chip("no saved page", "warn") : null)),
+      h("td", { class: "small", text: `${c.expected}${c.optional ? ` + ${c.optional} optional` : ""}` }),
+      columns.map((run) => benchCell(run, c)));
+  }));
+}
+
+function benchCell(run, c) {
+  const r = run.score.cards[c.id];
+  if (!r || typeof r === "string") return h("td", { class: "small muted", text: "no result" });
+  const [found, wanted] = r.recall.split("/").map(Number);
+  return h("td", { class: "cell" + ($("drawer").dataset.bench === `${run.id}/${c.id}` ? " open" : ""), "data-bench": `${run.id}/${c.id}`, tabindex: "0", title: [r.missed.length ? "Missed: " + r.missed.join("; ") : null, r.wrong.length ? "Wrong: " + r.wrong.join("; ") : null].filter(Boolean).join("\n") || "Everything expected, nothing else",
+                   onclick: () => openBenchCard(run.id, c.id), onkeydown: (e) => { if (e.key === "Enter") openBenchCard(run.id, c.id); } },
+    h("div", { class: "stack" },
+      chip(r.recall, found === wanted ? "ok" : found ? "warn" : "bad"),
+      r.wrong.length ? h("span", { class: "small", style: "color: var(--bad)", text: `${r.wrong.length} wrong` }) : null,
+      h("span", { class: "small muted", text: `${r.calls} call${r.calls === 1 ? "" : "s"}${r.seconds ? " · " + minutes(r.seconds) : ""}` })));
+}
+
+// An expected rule, as bench/expected.json says it.
+function expectedText(r) {
+  const what = r.categories && r.categories.length ? `on ${labels(r.categories)}` : r.categoriesAtLeast ? `on at least ${labels(r.categoriesAtLeast)}`
+    : r.merchants ? `only at ${r.merchants.join(", ")}` : r.paysWith ? `paid with ${r.paysWith}` : r.selection === "rotating" ? "on rotating categories" : "–";
+  const extra = [r.selection !== "fixed" && what !== "on rotating categories" ? r.selection : null, r.merchants && r.categories && r.categories.length ? `at ${r.merchants.join(", ")}` : null,
+    r.paysWith && !what.startsWith("paid with") ? `paid with ${r.paysWith}` : null, r.picks ? `${r.picks} pick${r.picks === 1 ? "" : "s"}` : null, r.capAmount ? `cap $${(+r.capAmount).toLocaleString()} a ${r.capPeriod}` : null,
+    r.requires ? (r.requires.length ? `requires ${r.requires.join(", ")}` : "requires nothing") : null,
+    r.or && r.or.length ? `${r.or.length} other reading${r.or.length === 1 ? "" : "s"}` : null].filter(Boolean);
+  return `${num(r.rate)} ${what}${extra.length ? " · " + extra.join(" · ") : ""}`;
+}
+// An expected rule in the catalog's words: which purchases, then the small print. Rates are best first, the base rate last.
+const baseLast = (a, b) => ((a.categories || [])[0] === "everything-else") - ((b.categories || [])[0] === "everything-else") || b.rate - a.rate;
+function expectedWhere(r) {
+  if (r.categoriesAtLeast) {
+    const list = `at least ${labels(r.categoriesAtLeast)}`;
+    return r.selection === "top-spend" ? `Your top category each cycle: ${list}` : `Your choice${r.picks > 1 ? " of " + r.picks : ""}: ${list}`;
+  }
+  if (r.selection === "rotating" && !(r.categories || []).length) return "Rotating bonus categories";
+  return ruleWhere({ ...r, categories: r.categories || [], hasOtherChoices: false });
+}
+function expectedTerms(r) {
+  const t = [];
+  if (r.paysWith) t.push(`when you pay with ${r.paysWith}`);
+  if (r.capAmount != null) t.push(`on up to $${(+r.capAmount).toLocaleString()} per ${r.capPeriod === "cycle" ? "billing cycle" : r.capPeriod}, then the base rate`);
+  if (r.requires) r.requires.length ? r.requires.forEach((q) => t.push(REQUIRE_TEXT[q] || q)) : t.push("with no conditions");
+  if (r.picks && !r.categoriesAtLeast) t.push(`${r.picks} pick${r.picks === 1 ? "" : "s"}`);
+  return t.join("; ");
+}
+
+
+// The form for an expected rule: what bench/expected.json may say about it. A field left empty isn't compared.
+function expectedForm(initial, save, cancel) {
+  const r = initial || { categories: [], selection: "fixed", requires: [] }, cat = state.overview.catalog, error = h("div", {});
+  const segmented = (options, value, onPick) => {
+    const box = h("div", { class: "seg", role: "group" });
+    const draw = (v) => fill(box, options.map(([key, label, title]) => h("button", { type: "button", text: label, title, "aria-pressed": String(key === v), onclick: () => { draw(key); onPick(key); } })));
+    draw(value); return box;
+  };
+  const field = (name, tip, ...kids) => h("div", { class: "field" }, h("span", { class: "name", title: tip || "" }, name), h("div", {}, ...kids));
+  const affix = (before, input, after) => h("span", { class: "affix" }, before ? h("span", { text: before }) : null, input, after ? h("span", { text: after }) : null);
+
+  let selection = r.selection || "fixed", requiresMode = !("requires" in r) ? "any" : r.requires.length ? "these" : "nothing";
+  const picker = categoryPicker(r.categories || r.categoriesAtLeast || [], () => update());
+  const atLeast = h("input", { type: "checkbox", checked: !!r.categoriesAtLeast, onchange: () => update() });
+  const rate = h("input", { type: "number", min: "0", step: "any", value: r.rate ?? "", style: "width: 6em", "aria-label": "Rate", oninput: () => update() });
+  const picks = h("input", { type: "number", min: "1", step: "1", value: r.picks ?? "", placeholder: "any", style: "width: 5em", "aria-label": "Picks", oninput: () => update() });
+  const capAmount = h("input", { type: "number", min: "0", step: "any", value: r.capAmount ?? "", placeholder: "no cap", style: "width: 8em", "aria-label": "Cap", oninput: () => update() });
+  const capPeriod = h("select", { "aria-label": "Cap period", onchange: () => update() }, cat.periods.map((v) => h("option", { value: v, text: v, selected: (r.capPeriod || "year") === v })));
+  const merchants = h("input", { type: "text", value: (r.merchants || []).join(", "), placeholder: "any merchant", style: "width: 100%", oninput: () => update() });
+  const paysWith = h("input", { type: "text", value: r.paysWith || "", placeholder: "any way", list: "paysWithList", style: "width: 14em", oninput: () => update() });
+  const reqs = new Set(r.requires || []);
+  const reqChips = h("div", { class: "chips" }, cat.requires.map((v) => h("button", { type: "button", class: "toggle", text: REQUIRE_LABEL[v] || v, "data-label": REQUIRE_LABEL[v] || v, title: v, "aria-pressed": String(reqs.has(v)),
+    onclick: (e) => { reqs.has(v) ? reqs.delete(v) : reqs.add(v); e.currentTarget.setAttribute("aria-pressed", String(reqs.has(v))); update(); } })));
+  const optional = h("input", { type: "checkbox", checked: !!r.optional, onchange: () => update() });
+  const listOnly = h("div", { class: "line" }, h("label", { class: "switch" }, atLeast, "At least these: the run's rule may name more"),
+    h("label", { class: "line" }, "Picks", picks));
+  const capLine = h("div", { class: "line" }, affix("up to $", capAmount), "a", capPeriod);
+  const readback = h("strong", {});
+
+  const read = () => {
+    const out = {}, cats = picker.values(), names = merchants.value.split(",").map((m) => m.trim()).filter(Boolean);
+    const list = selection === "choose" || selection === "top-spend";
+    out[list && atLeast.checked && cats.length ? "categoriesAtLeast" : "categories"] = cats;
+    if (names.length) out.merchants = names;
+    out.selection = selection;
+    out.rate = rate.value === "" ? null : +rate.value;
+    if (paysWith.value.trim()) out.paysWith = paysWith.value.trim();
+    if (list && picks.value !== "") out.picks = +picks.value;
+    if (capAmount.value !== "") { out.capAmount = +capAmount.value; out.capPeriod = capPeriod.value; }
+    if (requiresMode !== "any") out.requires = requiresMode === "these" ? [...reqs] : [];
+    if (optional.checked) out.optional = true;
+    return out;
+  };
+  const update = () => {
+    const list = selection === "choose" || selection === "top-spend";
+    listOnly.hidden = !list; picks.closest("label").hidden = selection !== "choose";
+    capPeriod.disabled = capAmount.value === "";
+    reqChips.hidden = requiresMode !== "these";
+    const rule = read();
+    readback.textContent = rule.rate ? expectedText(rule) + (rule.optional ? " · optional" : "") : "Give it a rate";
+  };
+
+  const form = h("div", { class: "rule-form" },
+    h("div", { class: "readback" }, "A run's rule counts as right when it is", readback,
+      h("span", { class: "small muted", text: "Fields left on \"any\" aren't compared." })),
+    field("Earns", "The rate: percent back, or points per dollar", h("div", { class: "line" }, affix("", rate, "% or ×"))),
+    field("Chosen how", "How the card decides where the rate applies",
+      segmented([["fixed", "Fixed", "Always the same categories"], ["choose", "Cardholder picks", "The cardholder picks from a list"],
+        ["top-spend", "Top spend", "Wherever the cardholder spends most"], ["rotating", "Rotating", "Changes each quarter"]], selection, (v) => { selection = v; update(); })),
+    field("On", "The run's rule must name exactly these categories (none ticked: no category, as for a rate only at certain merchants)", picker.element, listOnly),
+    field("Only at", "Each name must appear in one of the run's rule's merchants; empty: merchants aren't compared",
+      merchants, h("span", { class: "small muted", text: "Comma separated, as the page names them. For a rate only at a merchant, leave the categories empty." })),
+    field("Paid with", "A way of paying the rate needs, such as Apple Pay; empty: paying any way", h("div", { class: "line" }, paysWith)),
+    field("Cap", "The most spending the rate applies to", capLine),
+    field("Requires", "Whether to compare what the rate needs before it applies",
+      segmented([["any", "Any", "Not compared"], ["nothing", "Nothing", "The run's rule must require nothing"], ["these", "These", "The run's rule must require exactly the ones picked"]],
+        requiresMode, (v) => { requiresMode = v; update(); }), reqChips),
+    h("label", { class: "switch" }, optional, h("span", {}, h("strong", { text: "Optional" }), h("span", { class: "muted", text: ": right if a run finds it; not counted as missed if it doesn't" }))),
+    error,
+    h("div", { class: "foot" },
+      h("button", { type: "button", class: "primary", text: initial ? "Save changes" : "Add rule", onclick: async (e) => {
+        e.target.disabled = true; fill(error);
+        try { await save(read()); } catch (err) { fill(error, h("div", { class: "result bad", text: err.message })); e.target.disabled = false; }
+      } }),
+      h("button", { type: "button", text: "Cancel", onclick: cancel }),
+      h("span", { class: "small muted", style: "margin-left: auto", text: "Saved to bench/expected.json" })));
+  update();
+  return form;
+}
+
+// In the drawer: every run's result for this card, and the cards before and after it, so the table needn't be reached.
+function benchNav(runId, cardId) {
+  const data = state.bench; if (!data) return null;
+  const cards = data.cards, at = cards.findIndex((c) => c.id === cardId);
+  const step = (by) => { const next = cards[at + by]; if (next) openBenchCard(runId, next.id); };
+  const result = (run) => { const r = run.score.cards[cardId]; return !r || typeof r === "string" ? "no result" : r.recall + (r.wrong.length ? ` · ${r.wrong.length} wrong` : ""); };
+  return h("div", { class: "bench-nav" },
+    h("div", { class: "seg", role: "group", "aria-label": "Run" }, data.runs.map((run) =>
+      h("button", { type: "button", "aria-pressed": String(run.id === runId), title: [runName(run), when(run), run.model].filter(Boolean).join(" · "),
+                    onclick: () => { if (run.id !== runId) openBenchCard(run.id, cardId); } },
+        h("span", { text: runName(run) }), h("small", { text: result(run) })))),
+    h("div", { class: "row small", style: "gap: 8px; align-items: center" },
+      h("button", { type: "button", text: "← Previous card", disabled: at <= 0, onclick: () => step(-1) }),
+      h("button", { type: "button", text: "Next card →", disabled: at < 0 || at >= cards.length - 1, onclick: () => step(1) }),
+      h("span", { class: "muted", text: at >= 0 ? `Card ${at + 1} of ${cards.length} · ← and → keys too` : "" })));
+}
+const markOpenCell = () => document.querySelectorAll("#benchRows td.cell").forEach((td) => td.classList.toggle("open", td.dataset.bench === $("drawer").dataset.bench));
+const closeBenchCard = () => { $("drawer").hidden = true; $("drawer").dataset.bench = ""; markOpenCell(); };
+document.addEventListener("keydown", (e) => {
+  const open = $("drawer").dataset.bench; if (!open || $("drawer").hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.closest("input, select, textarea, [contenteditable]")) return;
+  if (e.key === "Escape") return closeBenchCard();
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  const [runId, cardId] = open.split("/"), cards = state.bench ? state.bench.cards : [];
+  const next = cards[cards.findIndex((c) => c.id === cardId) + (e.key === "ArrowRight" ? 1 : -1)];
+  if (next) { e.preventDefault(); openBenchCard(runId, next.id); }
+});
+
+// What an expected-rule change did to every run's score: a change can move the counts and leave the rounded score as it was.
+function scoreChanges(before, after) {
+  const text = (t) => `recall ${pct(t.recall)} (${t.found}/${t.expected}), precision ${pct(t.precision)} (${t.precise}/${t.accepted})`;
+  return after.runs.map((run) => {
+    const was = before.runs.find((r) => r.id === run.id); if (!was) return null;
+    const a = was.score.totals, b = run.score.totals;
+    const same = a.found === b.found && a.expected === b.expected && a.precise === b.precise && a.accepted === b.accepted;
+    return `${runName(run)}: ${same ? "unchanged, " + text(b) : text(a) + " → " + text(b)}`;
+  }).filter(Boolean);
+}
+
+async function openBenchCard(runId, cardId, note = null) {
+  const drawer = $("drawer"), scroll = drawer.dataset.bench === `${runId}/${cardId}` ? drawer.scrollTop : 0;
+  drawer.hidden = false; drawer.dataset.bench = `${runId}/${cardId}`; markOpenCell();
+  if (!scroll) drawer.replaceChildren(h("p", { class: "muted", text: "Loading…" }));
+  let d;
+  try { d = await api("GET", `/api/bench/${encodeURIComponent(runId)}/${encodeURIComponent(cardId)}`); } catch (e) { drawer.replaceChildren(h("p", { text: e.message })); return; }
+  const cand = d.candidate, st = cand && cand.stats, formArea = h("div", {});
+  const problem = h("div", {}, note && note.length ? h("div", { class: "result ok small" }, h("strong", { text: "Saved. Scores now:" }), h("ul", { style: "margin: 4px 0 0" }, note.map((line) => h("li", { text: line })))) : null);
+  // Every change goes to bench/expected.json; then the card and the scores are read again.
+  const change = async (body) => {
+    const before = state.bench;
+    await api("POST", "/api/bench/expected", { card: cardId, ...body });
+    let lines = null;
+    try { await loadBench(); if (before) lines = scoreChanges(before, state.bench); } catch { /* the card still shows; the table catches up later */ }
+    await openBenchCard(runId, cardId, lines);
+  };
+  const tryChange = async (body) => { fill(problem); try { await change(body); } catch (e) { fill(problem, h("div", { class: "result bad", text: e.message })); } };
+  // The card's unit, from the run's rules: expected rules have none.
+  const unit = d.rules.length ? unitText(d.rules[0].rule) : "";
+  const expectedRows = (e, i) => {
+    const area = h("div", {}), was = e.rule, terms = expectedTerms(was);
+    const box = h("input", { type: "checkbox", checked: !!was.optional, title: "Optional: right if found, not counted against recall when missed",
+      onchange: (ev) => tryChange({ action: "optional", index: i, was, optional: ev.target.checked }) });
+    const readings = was.or || [];
+    return [
+      h("tr", {},
+        h("td", { class: "rate", text: `${num(was.rate)}${unit}` }),
+        h("td", {}, h("div", { text: expectedWhere(was) }), terms ? h("div", { class: "small muted", text: terms }) : null),
+        h("td", {}, e.found ? chip("found", "ok") : was.optional ? chip("optional, not found", "") : chip("missed", "bad")),
+        h("td", { class: "acts" }, h("label", {}, box, "optional"),
+          h("button", { type: "button", text: "Edit", onclick: () => fill(area, expectedForm(was, (rule) => change({ action: "update", index: i, was, rule }), () => fill(area))) }),
+          h("button", { type: "button", class: "danger", text: "Remove", onclick: () => { if (confirm(`Remove "${expectedText(was)}" from the expected rules?`)) tryChange({ action: "remove", index: i, was }); } }))),
+      readings.length ? h("tr", { class: "more" }, h("td", {}), h("td", { colspan: "3" }, readings.map((o, j) => {
+        const other = { ...was, ...o, or: null, optional: false }, otherTerms = expectedTerms(other);
+        return h("div", { class: "small muted", style: "display: flex; gap: 8px; align-items: center; padding: 2px 0" },
+          h("span", { text: `Also right: ${num(other.rate)}${unit} on ${expectedWhere(other)}${otherTerms ? " · " + otherTerms : ""}` }),
+          h("button", { type: "button", text: "✕", title: "Remove this reading", onclick: () => tryChange({ action: "remove-reading", index: i, was, reading: j }) }));
+      }))) : null,
+      h("tr", { class: "more" }, h("td", { colspan: "4" }, area)),
+    ];
+  };
+  const expectedTable = () => {
+    const order = d.expected.map((e, i) => [e, i]).sort(([a], [b]) => baseLast(a.rule, b.rule));
+    return h("table", { class: "earn" },
+      h("thead", {}, h("tr", {}, h("th", { text: "Earns" }), h("th", { text: "On" }), h("th", { text: "" }), h("th", { text: "" }))),
+      h("tbody", {}, order.map(([e, i]) => expectedRows(e, i))));
+  };
+  const modelRule = (x) => {
+    const target = h("select", {}, d.expected.map((e, i) => h("option", { value: String(i), text: expectedText(e.rule), selected: !e.found })));
+    return h("div", { class: "rule " + (x.right ? "accepted" : "rejected") },
+      h("div", { class: "head" }, h("span", { class: "rate", text: rateText(x.rule) }), h("span", { class: "what", text: ruleWhere(x.rule) }),
+        chip(x.right ? "right" : "matches nothing expected", x.right ? "ok" : "bad")),
+      ruleTerms(x.rule) ? h("div", { class: "small muted", text: ruleTerms(x.rule) }) : null,
+      h("blockquote", { text: x.rule.evidence.quote }),
+      h("p", { class: "small", style: "margin: 6px 0 0" }, pageLink(x.rule.evidence.url, x.rule.evidence.quote, "See it on the page ↗")),
+      x.rule.conditions.length ? h("ul", {}, x.rule.conditions.map((c) => h("li", { text: c }))) : null,
+      x.right ? null : h("div", { class: "actions" },
+        h("button", { type: "button", text: "Expect this", title: "Adds this rule to the expected rules, as it is", onclick: () => tryChange({ action: "expect", rule: x.rule }) }),
+        d.expected.length ? [h("span", { class: "small muted", text: "or count it as another reading of" }), target,
+          h("button", { type: "button", text: "Also right", title: "Adds this rule's reading to that expected rule's \"or\"",
+            onclick: () => { const i = +target.value; tryChange({ action: "reading", index: i, was: d.expected[i].rule, rule: x.rule }); } })] : null));
+  };
+  fill(drawer,
+    h("div", { class: "row", style: "justify-content: space-between; align-items: start" },
+      h("div", {}, h("strong", { style: "font-size: 17px", text: d.card.name }),
+        h("div", { class: "small muted", text: `${d.card.issuer} · ${runName(d.run)}${cand && cand.model ? " · " + cand.model : ""}${cand && cand.promptVersion ? " · prompt " + cand.promptVersion : ""}` }),
+        d.card.sourceUrl ? h("div", { class: "small", style: "margin-top: 2px" }, pageLink(d.card.sourceUrl, "", d.card.sourceUrl + " ↗")) : null),
+      h("button", { type: "button", text: "Close", onclick: closeBenchCard })),
+    benchNav(runId, cardId),
+    cand ? h("div", { class: "row small", style: "margin-top: 8px" }, chip(cand.status, extractKind[cand.status] ?? ""),
+      st ? h("span", { class: "muted", text: `${st.calls} calls · ${minutes(st.seconds)} · ${st.promptTokens.toLocaleString()} prompt tokens · ${st.replyTokens.toLocaleString()} reply tokens${cand.followUps ? ` · ${cand.followUps} follow-ups` : ""}` }) : null)
+      : h("p", { class: "muted", text: "This run has no result for this card." }),
+    cand && cand.errors && cand.errors.length ? h("pre", { text: cand.errors.join("\n") }) : null,
+    problem,
+    h("h3", { text: "Expected" }),
+    d.expected.length ? expectedTable() : h("p", { class: "muted", text: "None: any rule the run finds for this card is wrong." }),
+    h("div", { class: "row", style: "margin-top: 8px" },
+      h("button", { type: "button", text: "Add an expected rule…", onclick: () => fill(formArea, expectedForm(null, (rule) => change({ action: "add", rule }), () => fill(formArea))) })),
+    formArea,
+    h("p", { class: "small muted", text: "Changes are saved to bench/expected.json, which is committed: the diff shows each rule changed. The scores are worked out again at once, for every run." }),
+    h("h3", { text: "The run's rules" }),
+    d.rules.length ? [...d.rules].sort((a, b) => baseLast(a.rule, b.rule)).map(modelRule) : h("p", { class: "muted", text: "None." }),
+    cand && cand.warnings && cand.warnings.length ? [h("h3", { text: "Warnings" }), h("ul", {}, cand.warnings.map((w) => h("li", { text: w })))] : null,
+    d.rejected && d.rejected.length ? h("details", { style: "margin-top: 14px" }, h("summary", { text: `${d.rejected.length} proposal${d.rejected.length === 1 ? "" : "s"} the checks rejected` }),
+      d.rejected.map((x) => h("div", { class: "verdict small" }, h("span", { style: "color: var(--bad)", text: x.reason }),
+        h("span", { class: "muted", text: x.rule && x.rule.rate !== undefined ? `${x.rule.rate} on ${(x.rule.categories || []).join(", ") || "–"}` : x.cardCondition || "" })))) : null);
+  if (scroll) drawer.scrollTop = scroll;
+}
+
+function benchBody(ids) {
+  const temp = $("benchTemperature").value.trim();
+  return { profile: $("benchSource").value, model: $("benchModel").value.trim(), chunkChars: +$("benchChunk").value,
+    followUps: $("benchFollowUps").value === "true", maxTokens: +$("benchMaxTokens").value, responseMode: $("benchResponseMode").value,
+    temperature: temp === "" ? "" : +temp, reasoning: $("benchReasoning").value, extraBody: $("benchExtra").value, promptSuffix: $("benchSuffix").value, label: $("benchLabel").value.trim(), ids };
+}
+async function runBench(ids) {
+  $("benchResult").hidden = true;
+  try {
+    state.logNext = 0; $("log").replaceChildren();
+    applyJob(await api("POST", "/api/bench", benchBody(ids))); startPolling();
+    $("benchLabel").value = "";
+    await loadBench();
+  } catch (e) { showResult($("benchResult"), false, e.message); }
+}
+$("benchAll").onclick = () => runBench([]);
+$("benchTicked").onclick = () => runBench([...state.benchTicked]);
+$("benchCompare").onchange = () => { localStorage.setItem("benchCompare", $("benchCompare").value); renderBench(); };
+$("benchTickAll").onclick = () => { state.bench.cards.filter((c) => c.hasPage).forEach((c) => state.benchTicked.add(c.id)); renderBench(); };
+$("benchUntick").onclick = () => { state.benchTicked.clear(); renderBench(); };
+
+// ---------- what each setting does ----------
+const TIPS = {
+  baseUrl: "The server's OpenAI-compatible address, ending in /v1. LM Studio's is http://localhost:1234/v1.",
+  apiKey: "Only if the server needs one. It's kept in cache/ui-settings.json on this computer, readable only by you, and never sent back to this page.",
+  model: "Pick one the server lists, or type its id. Results are kept per model, so choosing another makes every card need extracting again.",
+  reasoning: "How much the model thinks before it answers, sent as reasoning_effort.\nOff is fastest. Higher can read tricky pages better, but takes longer and spends reply tokens.\nModel's default sends nothing. Not every model obeys it: some Qwen models need /no_think in \"Added to every prompt\" instead. Try the model to see what yours does.",
+  temperature: "How much the model varies its answers. 0 gives the same answer every time, which suits reading rules.\nLeave it empty if the model accepts only its own default.",
+  followUps: "After reading the page in parts, ask once more about the rate sentences no rule covers yet (up to 12, in one request).\nFinds more rules, for one more request per card at most.",
+  speed: "Fast and Careful set reasoning, follow-ups, page text, reply limit and temperature to what was measured on the benchmark. The server, model, key and the rest stay as they are, so they work with any model.\nChange any of those five yourself and this reads Custom.",
+  benchSpeed: "Fast or Careful for this run only: sets the run's reasoning, follow-ups, page text, reply limit and temperature. The model stays as chosen.",
+  chunkChars: "How much of a card's page goes into one request, in characters. A longer page is split into parts this size.\nSmaller parts are easier for a small model, but mean more requests.",
+  maxTokens: "The most tokens the model may write in one reply, reasoning included.\nIf a reasoning model stops before its answer, raise this or turn Reasoning down.",
+  timeoutSeconds: "How long to wait for one reply before giving up on it. A local model that is loading can take a minute.",
+  responseMode: "How the model is told to answer in the rules' JSON shape.\nSend the schema: LM Studio and OpenAI. Call a function: servers without json_schema. The other two: servers that support neither.",
+  tokenField: "The name the server wants for the reply limit. Newer OpenAI models want max_completion_tokens; most servers take max_tokens.",
+  promptSuffix: "Text added to the end of every prompt. Some models switch their reasoning off with a word here, such as /no_think for Qwen.",
+  extraBody: "Any other fields the server accepts, as a JSON object, sent with every request: for example {\"top_p\": 0.9}.\nThey're added to the settings above. Reasoning has its own setting, so it doesn't go here.",
+  askExtra: "Fields for this one try, added to the saved settings, and taking their place where they name the same field: try {\"reasoning_effort\": \"high\"} to compare.",
+  benchSource: "The settings this run starts from: the current ones, or a saved profile with its own server and key. Change any of them below for this run only.",
+  benchModel: "The model for this run. Nothing is saved: the Catalog keeps its own model.",
+};
+const TIP_FOR = { benchReasoning: "reasoning", benchTemperature: "temperature", benchFollowUps: "followUps", benchChunk: "chunkChars",
+  benchMaxTokens: "maxTokens", benchResponseMode: "responseMode", benchSuffix: "promptSuffix", benchExtra: "extraBody" };
+function addTips() {
+  for (const id of [...Object.keys(TIPS), ...Object.keys(TIP_FOR)]) {
+    const field = $(id), label = field && field.closest("label"), tip = TIPS[TIP_FOR[id] || id];
+    if (!label || label.querySelector(".tip") || !label.firstChild || label.firstChild.nodeType !== Node.TEXT_NODE) continue;
+    const name = label.firstChild.textContent.trim();
+    const text = h("span", { class: "label-text" }, name,
+      h("button", { type: "button", class: "tip", "data-tip": tip, "aria-label": `About ${name}: ${tip}`, text: "i", onclick: (e) => e.preventDefault() }));
+    label.replaceChild(text, label.firstChild);
+  }
+}
+addTips();
+window.addEventListener("hashchange", () => showTab({ "#benchmark": "bench", "#settings": "settings" }[location.hash] || "catalog"));
+
+// ---------- start ----------
+(async function start() {
+  try {
+    fillSettings(await api("GET", "/api/settings"));
+    await loadEverything();
+    const { job } = await api("GET", "/api/job?since=0");
+    if (location.hash === "#benchmark") showTab("bench");
+    else if (location.hash === "#settings") showTab("settings");
+    if (job) { applyJob(job); if (job.state === "running") startPolling(); }
+  } catch (e) { $("server").className = "pill bad"; $("server").textContent = "Can't reach the page's server: " + e.message; }
+})();
+</script>
+</body>
+</html>

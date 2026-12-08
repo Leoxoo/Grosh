@@ -4,7 +4,8 @@ import Testing
 @testable import Grosh
 
 /// The Category report's split of a side's period total by parent category: what each donut slice and each Breakdown row
-/// holds. Subcategories add into their parent, and the five largest parents get a slice each, the rest sharing one.
+/// holds. Subcategories add into their parent, and the largest parents the donut has room for get a slice each, the rest
+/// sharing one.
 @MainActor
 @Suite(.namedInTheLog)
 struct CategoryBreakdownTests {
@@ -42,7 +43,7 @@ struct CategoryBreakdownTests {
         let spent = try breakdown(.spent)
         #expect(spent.categories.map(\.category.name) == ["Bills & Utilities"])
         #expect(spent.categories.map(\.total.cents) == [60_00])
-        #expect(describe(spent.slices(for: .report)).map(\.0) == ["Bills & Utilities"])
+        #expect(describe(spent.slices(ownCount: .max)).map(\.0) == ["Bills & Utilities"])
         #expect(spent.total == Money(cents: 60_00))
     }
 
@@ -65,7 +66,7 @@ struct CategoryBreakdownTests {
 
     // MARK: Donut slices
 
-    @Test func theFiveLargestParentsEachGetASliceAndTheRestShareEverythingElse() throws {
+    @Test func theLargestParentsEachGetASliceAndTheRestShareEverythingElse() throws {
         try store.record(-700_00, "Food & Beverage", on: day(2026, 10, 1))
         try store.record(-600_00, "Products", on: day(2026, 10, 1))
         try store.record(-500_00, "Bills & Utilities", on: day(2026, 10, 1))
@@ -75,13 +76,14 @@ struct CategoryBreakdownTests {
         try store.record(-100_00, "Health & Fitness", on: day(2026, 10, 1))
 
         let spent = try breakdown(.spent)
-        #expect(describe(spent.slices(for: .report)).map(\.0) == [
+        #expect(describe(spent.slices(ownCount: 5)).map(\.0) == [
             "Food & Beverage", "Products", "Bills & Utilities", "Personal Transport", "Other Transport", "Everything else",
         ])
-        #expect(describe(spent.slices(for: .report)).map(\.1) == [700_00, 600_00, 500_00, 400_00, 300_00, 300_00])
+        #expect(describe(spent.slices(ownCount: 5)).map(\.1) == [700_00, 600_00, 500_00, 400_00, 300_00, 300_00])
+        #expect(spent.shares.count == 7)
     }
 
-    /// The expanded details' donut gives every parent category its own slice, not just the five largest.
+    /// Asked for as many as there are, every parent category gets its own slice and there is no Everything else.
     @Test func everyParentGetsItsOwnSliceWhenAllAreAsked() throws {
         try store.record(-700_00, "Food & Beverage", on: day(2026, 10, 1))
         try store.record(-600_00, "Products", on: day(2026, 10, 1))
@@ -91,7 +93,7 @@ struct CategoryBreakdownTests {
         try store.record(-200_00, "Clothing", on: day(2026, 10, 1))
         try store.record(-100_00, "Health & Fitness", on: day(2026, 10, 1))
 
-        let all = try breakdown(.spent).slices(for: .details)
+        let all = try breakdown(.spent).slices(ownCount: .max)
         #expect(describe(all).map(\.0) == [
             "Food & Beverage", "Products", "Bills & Utilities", "Personal Transport", "Other Transport", "Shopping",
             "Health & Fitness",
@@ -99,26 +101,14 @@ struct CategoryBreakdownTests {
         #expect(describe(all).map(\.1) == [700_00, 600_00, 500_00, 400_00, 300_00, 200_00, 100_00])
     }
 
-    /// A category under 2% of the side is folded into Everything else in the details, along with the rest; one at exactly
-    /// 2% keeps its own slice.
-    @Test func aCategoryUnderTwoPercentJoinsEverythingElse() throws {
-        try store.record(-970_00, "Food & Beverage", on: day(2026, 10, 1))
-        try store.record(-20_00, "Products", on: day(2026, 10, 1))
-        try store.record(-10_00, "Health & Fitness", on: day(2026, 10, 1))
-
-        let all = try breakdown(.spent).slices(for: .details)
-        #expect(describe(all).map(\.0) == ["Food & Beverage", "Products", "Everything else"])
-        #expect(describe(all).map(\.1) == [970_00, 20_00, 10_00])
-    }
-
-    @Test func fiveOrFewerParentsGetNoEverythingElse() throws {
+    @Test func noEverythingElseWhenEveryParentHasItsOwnSlice() throws {
         try store.record(-400_00, "Food & Beverage", on: day(2026, 10, 1))
         try store.record(-300_00, "Products", on: day(2026, 10, 1))
         try store.record(-200_00, "Bills & Utilities", on: day(2026, 10, 1))
         try store.record(-100_00, "Personal Transport", on: day(2026, 10, 1))
         try store.record(-50_00, "Other Transport", on: day(2026, 10, 1))
 
-        #expect(describe(try breakdown(.spent).slices(for: .report)).map(\.1) == [400_00, 300_00, 200_00, 100_00, 50_00])
+        #expect(describe(try breakdown(.spent).slices(ownCount: 5)).map(\.1) == [400_00, 300_00, 200_00, 100_00, 50_00])
     }
 
     /// A parent whose refunds outweigh what was spent has no slice, though it still has its row in the Breakdown.
@@ -130,7 +120,7 @@ struct CategoryBreakdownTests {
         let spent = try breakdown(.spent)
         #expect(spent.categories.map(\.category.name) == ["Food & Beverage", "Shopping"])
         #expect(spent.categories.map(\.total.cents) == [40_00, -20_00])
-        #expect(describe(spent.slices(for: .report)).map(\.0) == ["Food & Beverage"])
+        #expect(describe(spent.slices(ownCount: .max)).map(\.0) == ["Food & Beverage"])
     }
 
     /// The category a forgiven Loan is filed under gets its amount, as the Month graph counts it.

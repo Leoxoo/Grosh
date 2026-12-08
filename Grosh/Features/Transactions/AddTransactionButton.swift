@@ -23,9 +23,9 @@ struct AddTransactionButton: View {
 
 extension View {
     /// Adds the green + that opens the Add Transaction sheet, floating in the bottom corner. Use it inside the tab's
-    /// `NavigationStack`. On Mac the list also gets bottom room, so the button never covers its last row. At the
-    /// accessibility text sizes rows grow so tall that the floating button would cover their amounts and labels, so the
-    /// + sits in the toolbar instead.
+    /// `NavigationStack`. The list also gets bottom room, so the button never covers its last row, such as Home's
+    /// Month graph and its "vs last year" switch. At the accessibility text sizes rows grow so tall that the floating
+    /// button would cover their amounts and labels, so the + sits in the toolbar instead.
     func addTransactionButton() -> some View {
         modifier(AddTransactionButtonPlacement())
     }
@@ -39,12 +39,10 @@ private struct AddTransactionButtonPlacement: ViewModifier {
     func body(content: Content) -> some View {
         let inToolbar = dynamicTypeSize.isAccessibilitySize
         content
-            #if os(macOS)
             // The 56pt circle, its 16pt padding, and a 16pt gap above the last row. Room in the list's safe area
             // rather than content margins, which would reach every scroll view in the list too, such as the period
             // strip; the button, over it, keeps its own place in the corner.
-            .safeAreaPadding(.bottom, 88)
-            #endif
+            .safeAreaPadding(.bottom, inToolbar ? 0 : 88)
             .overlay(alignment: .bottomTrailing) {
                 if !inToolbar {
                     AddTransactionButton()

@@ -1,8 +1,8 @@
 import SwiftData
 import SwiftUI
 
-/// Home's Month graph: the month strip, with a link to the Report, then one card with a Spent tab and an Income tab. The
-/// tab shown draws the running total of the month the strip picks beside the Average of the months before it, or the
+/// Home's Month graph: one card under a "Reports" header with See reports, the month strip along its top, then a Spent
+/// tab and an Income tab. The tab shown draws the running total of the month the strip picks beside the Average of the months before it, or the
 /// same month last year while the "vs last year" switch, which both tabs share, is on. A month the strip no longer
 /// offers, once the only transaction that counted in it is gone, gives way to this month. Its amounts show even while
 /// the Total is hidden, and are in the Total's currency (``WalletSelection/currencyCode(among:)``), as the Report's
@@ -64,25 +64,24 @@ private struct HomeMonthGraphContent: View {
             earliest: earliest, forgiven: forgiven, currencyCode: currencyCode, otherIncome: otherIncome
         )
         let months = TimeRange.month.pastPeriods(from: firstDay, today: today)
+        // One card: the months on top, then the line the list draws between rows, then Spent and Income and the graph.
         Section {
-            HStack {
-                Spacer()
-                Button(Strings.Home.seeReports) { isShowingReport = true }
-                    .font(.subheadline)
-            }
-            .listRowBackground(Color.clear)
             PeriodStrip(periods: months, selection: $period, current: currentPeriod, today: today)
-                // The strip pads its own tabs, and sits above the card rather than on it.
+                // Edge to edge across the card's top; the strip pads its own tabs.
+                .padding(.vertical, 6)
                 .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
                 .onChange(of: months) { _, months in
                     period.showCurrentPeriod(currentPeriod, unlessOfferedBy: months)
                 }
+            HomeMonthGraphCard(
+                month: month, firstDay: firstDay, forgiven: forgiven, today: today, currencyCode: currencyCode,
+                otherIncome: otherIncome, side: $side, comparesWithLastYear: $comparesWithLastYear
+            )
+        } header: {
+            LinkedSectionHeader(Strings.Home.reports) {
+                Button(Strings.Home.seeReports) { isShowingReport = true }
+            }
         }
-        HomeMonthGraphCard(
-            month: month, firstDay: firstDay, forgiven: forgiven, today: today, currencyCode: currencyCode,
-            otherIncome: otherIncome, side: $side, comparesWithLastYear: $comparesWithLastYear
-        )
     }
 
     /// The Current period: this month.
@@ -161,35 +160,35 @@ private struct HomeMonthGraphCard: View {
     }
 }
 
-/// A list section holding the Month graph's card: a Spent tab and an Income tab, each naming its month's total so
-/// far, then the chart of the tab shown and the legend under it with the "vs last year" switch. It draws the graphs as
-/// given, and keeps the day the user left the marker on, whichever tab is shown.
+/// The Month graph's card, the rows of a list section: a Spent tab and an Income tab, each naming its month's total so
+/// far, then the chart of the tab shown and the legend under it with the "vs last year" switch, where it has one. It
+/// draws the graphs as given, and keeps the day the user left the marker on, whichever tab is shown. Home shows it, and
+/// so does Settings → Month graph's preview.
 struct MonthGraphCard: View {
     let spent: MonthGraph
     let income: MonthGraph
     @Binding var side: SpentOrIncome
-    /// Whether the "vs last year" switch, which both tabs share, is on.
-    @Binding var comparesWithLastYear: Bool
+    /// Whether the "vs last year" switch, which both tabs share, is on, or `nil` for a card without the switch: Settings'
+    /// preview.
+    let comparesWithLastYear: Binding<Bool>?
 
     /// The day the user last moved the marker to, or `nil` until they move it.
     @State private var scrubbedDay: CalendarDay?
 
     var body: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 0) {
-                    tab(spent)
-                    tab(income)
-                }
-                MonthGraphChart(graph: graph, selection: selection)
-                MonthGraphLegend(graph: graph, comparesWithLastYear: $comparesWithLastYear)
-                    // Clear of the day numbers under the chart.
-                    .padding(.top, 8)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 0) {
+                tab(spent)
+                tab(income)
             }
-            .padding(.vertical, 4)
-            // A day of another month isn't on this month's chart.
-            .onChange(of: graph.span) { scrubbedDay = nil }
+            MonthGraphChart(graph: graph, selection: selection)
+            MonthGraphLegend(graph: graph, comparesWithLastYear: comparesWithLastYear)
+                // Clear of the day numbers under the chart.
+                .padding(.top, 8)
         }
+        .padding(.vertical, 4)
+        // A day of another month isn't on this month's chart.
+        .onChange(of: graph.span) { scrubbedDay = nil }
     }
 
     private var graph: MonthGraph {

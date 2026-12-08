@@ -1,8 +1,8 @@
 import SwiftData
 import SwiftUI
 
-/// The Home tab: the Total, the user's wallets, the Month graph with its Spent and Income tabs, and the coming-soon
-/// cards. Its toolbar opens search and the bell of due Loan and Debt reminders.
+/// The Home tab: the Total, the user's wallets, and the Month graph with its Spent and Income tabs. Its toolbar opens
+/// search and the bell of due Loan and Debt reminders.
 struct HomeView: View {
     @Environment(\.today) private var today
 
@@ -43,12 +43,8 @@ private struct HomeContent: View {
                         WalletRow(wallet: wallet, balances: balances)
                     }
                 } header: {
-                    HStack {
-                        Text(Strings.Home.myWallets)
-                        Spacer()
+                    LinkedSectionHeader(Strings.Home.myWallets) {
                         NavigationLink(Strings.Home.seeAll) { WalletListView() }
-                            .font(.subheadline)
-                            .textCase(nil)
                     }
                 }
 
@@ -56,10 +52,6 @@ private struct HomeContent: View {
                     today: today, period: $monthPeriod, isShowingReport: $isShowingReport,
                     currencyCode: WalletSelection.total.currencyCode(among: wallets)
                 )
-
-                HomeComingSoonCards()
-
-                RecentTransactionsSection(today: today)
             }
             .navigationTitle(Strings.Screens.home)
             .tabRootTitle(Strings.Screens.home)
@@ -67,8 +59,9 @@ private struct HomeContent: View {
             .reportPresentation(isPresented: $isShowingReport) {
                 ReportView(startingOn: monthPeriod)
             }
-            .transactionSearchButton()
+            // The bar shows the outer toolbar item first, so Search sits to the left of the bell.
             .dueRemindersBell()
+            .transactionSearchButton()
             .addTransactionButton()
         }
     }

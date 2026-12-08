@@ -1,12 +1,15 @@
 import SwiftUI
 
-/// Account → Settings: the app's preferences, one section each. It is shown on every device and Currency is always its
-/// first section, so it is never empty; a section only some devices offer, such as Sounds & Haptics, sits below it.
+/// Account → Settings: the app's preferences, one section each. It is shown on every device, and its first section, Currency
+/// and the Month graph's page, is on every device too, so it is never empty; a section only some devices offer, such as
+/// Sounds & Haptics, sits below it.
+/// The last section names the Catalog version of the rewards catalog the app ships, and when it was updated.
 struct SettingsView: View {
     @AppStorage(AppSettings.currencyCode) private var currencyCode
     @AppStorage(AppSettings.sounds) private var soundsOn
     @AppStorage(AppSettings.haptics) private var hapticsOn
     @AppStorage(AppSettings.chime) private var chime
+    @Environment(\.rewardsCatalog) private var catalog
 
     var body: some View {
         Form {
@@ -19,6 +22,11 @@ struct SettingsView: View {
                     } label: {
                         Label(Strings.Screens.currency, systemImage: "dollarsign.circle")
                     }
+                }
+                NavigationLink {
+                    MonthGraphSettingsView()
+                } label: {
+                    Label(Strings.MonthGraphSettings.monthGraph, systemImage: "chart.xyaxis.line")
                 }
             }
 
@@ -39,6 +47,18 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text(Strings.Settings.soundsAndHaptics)
+                }
+            }
+
+            if let version = catalog.catalogVersion {
+                Section {
+                    LabeledContent(Strings.Rewards.catalogVersion, value: version.text)
+                } header: {
+                    Text(Strings.Rewards.rewardsCatalog)
+                } footer: {
+                    if let day = catalog.publishedDay {
+                        Text(Strings.Rewards.catalogUpdated(CardRateText.day(day)))
+                    }
                 }
             }
         }

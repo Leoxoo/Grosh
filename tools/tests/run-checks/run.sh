@@ -424,6 +424,25 @@ failing_tools() {
     asks_the_model 0
 }
 
+# Where the hook can't write its state folder, a run's output can't be kept either, so the hook says it couldn't check
+# rather than blocking with the last run's output.
+unwritable_state() {
+    make_repo unwritable-state
+    prompt
+    printf '# more\n' >>"$repo/tools/check"
+    stop
+    checks_tools 1
+    local folder
+    folder=$(cd "$repo" && git rev-parse --path-format=absolute --git-path grosh-checks)
+    chmod -R a-w "$folder"
+    break_the_tools
+    stop true
+    chmod -R u+w "$folder"
+    says "The checks did not run: this session can't write to"
+    never_says '"decision":"block"'
+    checks_tools 1
+}
+
 failing_both() {
     make_repo failing-both
     prompt
@@ -477,6 +496,7 @@ test_case "the local model's own session is left alone" nested_session_is_left_a
 test_case "a change to tools/ or the hooks runs the tools' tests, not the unit tests" tools_change
 test_case "failing tools' tests block the stop, without the local fix" failing_tools
 test_case "both failing are reported together, and each reruns only for its own files" failing_both
+test_case "a state folder it can't write to is reported, not blocked on" unwritable_state
 
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]

@@ -9,11 +9,6 @@ import Testing
 @MainActor
 @Suite(.namedInTheLog)
 struct ComingSoonTests {
-    /// The Spent and Income cards took Report this month's place, so Top spending is all Home still waits for.
-    @Test func homeShowsOnlyTopSpending() {
-        #expect(ComingSoon.homeCards.map(\.title) == ["Top spending"])
-    }
-
     @Test func budgetsIsNamedAsInTheSpec() {
         #expect(ComingSoon.budgets.title == "Budgets")
     }

@@ -23,19 +23,7 @@ final class GroshUITests: XCTestCase {
         }
 
         walk.step("Launch") {
-            // The app makes the 16k store in its launch, before it has a screen, and no screen can be queried until
-            // then. So it is launched to make the store, which quits once the store is made, and launched again to
-            // open it.
-            app.launchArguments = ["-GroshUITestStore", "make"]
-            app.launch()
-            XCTAssertTrue(
-                app.wait(for: .notRunning, timeout: 900),
-                "\(walk.current): the 16k store was still being made after 900 seconds."
-            )
-            app.launchArguments = ["-GroshUITestStore", "benchmark"]
-            app.launch()
-            walk.expect(app.navigationBars["Home"], "Home", timeout: 300)
-            walk.declineNotificationsIfAsked()
+            walk.launchOnTheStore()
         }
         walk.step("Launch → measure") {
             measure(metrics: [XCTApplicationLaunchMetric()]) {
@@ -67,6 +55,10 @@ final class GroshUITests: XCTestCase {
         }
         walk.step("Transactions → back") {
             walk.back(from: "Transaction", to: "Transactions")
+        }
+        walk.step("Best Card → open") {
+            walk.openTab("Best Card")
+            walk.expect(walk.tile("dining"), "the Dining tile")
         }
         walk.step("Budgets → open") {
             walk.openTab("Budgets")
@@ -133,6 +125,8 @@ final class GroshUITests: XCTestCase {
                 let debit = app.buttons["Debit"]
                 walk.expect(debit, "the Card Debit")
                 debit.tap()
+                // Picking a Card goes back from its list to the sheet.
+                walk.expect(sheet, "the Add Transaction sheet")
             }
 
             let noteField = app.descendants(matching: .any).matching(identifier: "TransactionEditor.note").firstMatch
@@ -146,21 +140,109 @@ final class GroshUITests: XCTestCase {
             save.tap()
             walk.expectGone(sheet, "The Add Transaction sheet")
         }
-        walk.step("Home → see the new Expense") {
-            let row = walk.element(containing: note)
-            walk.reveal(row, in: app.collectionViews.firstMatch)
-            walk.expect(row, "the new Expense in Recent transactions")
-        }
-        // The search comes last. Its keyboard does not reliably go away, and it covers the tab bar, so nothing
-        // after it can tap a tab.
-        walk.step("Search → find a payee") {
+        // The searches come last. Their keyboard does not reliably go away, and it covers the tab bar, so nothing
+        // after them can tap a tab.
+        walk.step("Search → find the new Expense") {
+            // Found by its note rather than by swiping the 16k store's list to it: each swipe has XCTest read the
+            // list's every element, and that logs so much in Grosh's process that the system quarantines its log.
             walk.openTab("Transactions")
             app.navigationBars["Transactions"].buttons["Search"].tap()
             let field = app.searchFields.firstMatch
             walk.expect(field, "the search field")
             field.tap()
+            field.typeText(note)
+            walk.expect(walk.element(containing: note), "the new Expense")
+        }
+        walk.step("Search → find a payee") {
+            // Cleared at once rather than a key at a time: each key searches the whole 16k store again, and on CI's
+            // slower simulator a note's worth of deletes queued up long enough to outlast the wait for the results.
+            let field = app.searchFields.firstMatch
+            let clear = field.buttons["Clear text"]
+            walk.expect(clear, "the search field's Clear button")
+            clear.tap()
             field.typeText("Sam")
-            walk.expect(walk.element(containing: "Dinner with Sam"), "a dinner with Sam")
+            walk.expect(
+                walk.element(containing: "Dinner with Sam"), "a dinner with Sam", timeout: 30,
+                because: "Each letter of Sam searches the whole 16k store again."
+            )
+        }
+    }
+
+    /// The Best Card tab on the 16k store, whose Cards have no rewards, so every tile shows 0%: Customize → Choose
+    /// Reward Categories hides a tile and brings it back, Reorder Reward Categories lists only the shown tiles, Layout
+    /// shows them in one column and back in three, a tile opens its Reward category, Location says it is coming, and search finds a
+    /// Reward category whose tile isn't shown. Gas, checked again, goes after the other shown tiles, so the first run
+    /// moves it there and later runs leave it where they found it.
+    @MainActor
+    func testBestCard() {
+        let app = XCUIApplication()
+        let walk = Walk(app)
+        _ = addUIInterruptionMonitor(withDescription: "Notifications prompt") { alert in
+            MainActor.assumeIsolated { Walk.decline(alert) }
+        }
+
+        walk.step("Launch") {
+            walk.launchOnTheStore()
+        }
+        walk.step("Best Card → open") {
+            walk.openTab("Best Card")
+            // An earlier run that stopped in the layout step may have left the tiles in one column, with Gas off screen.
+            walk.customizeMenu("Three Columns")
+            // Not Gas: a run that stopped in the customize step may have left it hidden, and that step shows it again.
+            for reward in ["dining", "groceries"] {
+                walk.expect(walk.tile(reward), "the \(reward) tile")
+            }
+        }
+        walk.step("Best Card → customize") {
+            // Gas is a starter tile. An earlier run that stopped half-way may have left it hidden, so it is shown first.
+            walk.chooseRewardCategories { gas in
+                if !gas.isSelected { gas.tap() }
+                gas.tap()
+                XCTAssertFalse(gas.isSelected, "\(walk.current): Gas is still checked after tapping it.")
+            }
+            walk.expectGone(walk.tile("gas"), "The Gas tile")
+            walk.chooseRewardCategories { gas in
+                gas.tap()
+                XCTAssertTrue(gas.isSelected, "\(walk.current): Gas isn't checked after tapping it again.")
+            }
+            walk.expect(walk.tile("gas"), "the Gas tile, shown again")
+        }
+        walk.step("Best Card → reorder") {
+            walk.customizeMenu("Reorder Reward Categories")
+            let sheet = app.navigationBars["Reorder Reward Categories"]
+            walk.expect(sheet, "Reorder Reward Categories")
+            walk.expect(walk.reorderRow("gas"), "the shown Gas row")
+            XCTAssertFalse(walk.reorderRow("hotels").exists, "\(walk.current): Hotels is listed, but its tile is hidden.")
+            sheet.buttons["Done"].tap()
+            walk.expectGone(sheet, "Reorder Reward Categories")
+        }
+        walk.step("Best Card → layout") {
+            walk.customizeMenu("One Column")
+            walk.expect(walk.tile("dining"), "the Dining tile, in one column")
+            walk.customizeMenu("Three Columns")
+            walk.expect(walk.tile("dining"), "the Dining tile, in three columns")
+        }
+        walk.step("Best Card → open a tile") {
+            walk.tile("dining").tap()
+            walk.expect(app.navigationBars["Dining"], "Dining's Cards")
+            walk.back(from: "Dining", to: "Best Card")
+        }
+        walk.step("Best Card → Location") {
+            app.segmentedControls.buttons["Location"].tap()
+            walk.expect(app.staticTexts["Coming Soon"], "Location's coming soon")
+            walk.expectGone(walk.tile("dining"), "The Dining tile")
+            app.segmentedControls.buttons["Category"].tap()
+            walk.expect(walk.tile("dining"), "the Dining tile")
+        }
+        // The search comes last: its keyboard covers the tab bar.
+        walk.step("Best Card → search") {
+            app.buttons["Search"].firstMatch.tap()
+            let field = app.searchFields.firstMatch
+            walk.expect(field, "the search field")
+            field.tap()
+            field.typeText("Hotels")
+            walk.expect(walk.tile("hotels"), "the Hotels tile, which the starter tiles leave out")
+            walk.expectGone(walk.tile("dining"), "The Dining tile")
         }
     }
 }
@@ -220,6 +302,61 @@ private final class Walk {
     func expectGone(_ element: XCUIElement, _ what: String) {
         if element.waitForNonExistence(timeout: 10) { return }
         XCTFail("\(current): \(what) was still there after 10 seconds.")
+    }
+
+    /// Launches Grosh on the 16k store and waits for Home. The app makes the store in its launch, before it has a
+    /// screen, and no screen can be queried until then. So it is launched to make the store, which quits once the store
+    /// is made (at once when today's is already there), and launched again to open it.
+    func launchOnTheStore() {
+        app.launchArguments = ["-GroshUITestStore", "make"]
+        app.launch()
+        XCTAssertTrue(
+            app.wait(for: .notRunning, timeout: 900),
+            "\(current): the 16k store was still being made after 900 seconds."
+        )
+        app.launchArguments = ["-GroshUITestStore", "benchmark"]
+        app.launch()
+        expect(app.navigationBars["Home"], "Home", timeout: 300)
+        declineNotificationsIfAsked()
+    }
+
+    /// Best Card's tile for the Reward category `id` (`dining`), found by its identifier, since its label names the Card.
+    func tile(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "BestCard.tile.\(id)").firstMatch
+    }
+
+    /// Opens Best Card's Customize → Choose Reward Categories, searches it for Gas, whose row is below the checked ones
+    /// when it is unchecked and may be off screen, hands `change` the Gas row, and closes it with Done.
+    func chooseRewardCategories(_ change: (XCUIElement) -> Void) {
+        customizeMenu("Choose Reward Categories")
+        let sheet = app.navigationBars["Choose Reward Categories"]
+        expect(sheet, "Choose Reward Categories")
+        let field = app.searchFields.firstMatch
+        expect(field, "the search field")
+        field.tap()
+        field.typeText("Gas")
+        let gas = app.descendants(matching: .any).matching(identifier: "BestCard.choose.gas").firstMatch
+        expect(gas, "the Gas row")
+        change(gas)
+        // While the search is up, its Close takes the place of Done.
+        sheet.buttons["Close"].tap()
+        let done = sheet.buttons["Done"]
+        expect(done, "Done")
+        done.tap()
+        expectGone(sheet, "Choose Reward Categories")
+    }
+
+    /// Opens Best Card's Customize menu and taps its item `item`.
+    func customizeMenu(_ item: String) {
+        app.buttons["Customize"].tap()
+        let button = app.buttons[item]
+        expect(button, "Customize → \(item)")
+        button.tap()
+    }
+
+    /// Reorder Reward Categories' row for the Reward category `id`.
+    func reorderRow(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "BestCard.reorder.\(id)").firstMatch
     }
 
     /// Opens the tab called `name` and waits for its screen, which has the same title.

@@ -62,6 +62,19 @@ struct TransactionDetailView: View {
         return List {
             Section {
                 TransactionDetailHeader(transaction: transaction)
+                FormFieldRow(title: Strings.Common.date, systemImage: TransactionFieldSymbol.date) {
+                    Text(transaction.day.date().formatted(date: .complete, time: .omitted))
+                }
+                if let wallet = transaction.wallet {
+                    FormFieldRow(compact: true, leading: WalletFieldMark(wallet: wallet, title: Strings.Common.wallet)) {
+                        Text(wallet.name)
+                    }
+                }
+                if let card = transaction.card {
+                    FormFieldRow(compact: true, leading: CardFieldMark(card: card, title: Strings.Common.card)) {
+                        Text(card.displayName)
+                    }
+                }
             }
 
             if transaction.isExcludedFromReport {
@@ -88,8 +101,10 @@ struct TransactionDetailView: View {
 
             OwesMeSection(transaction: transaction)
 
-            Section {
-                fields
+            if !transaction.note.isEmpty || !transaction.withName.isEmpty || !transaction.eventName.isEmpty {
+                Section {
+                    detailNotes
+                }
             }
 
             RelatedTransactionsSection(transaction: transaction)
@@ -131,33 +146,29 @@ struct TransactionDetailView: View {
         }
     }
 
-    /// Every other field of the transaction. Empty optional fields are left out.
+    /// Note, With and Event, when any of them is set, each after its icon as on the Add Transaction form. Wallet and Card
+    /// sit with the transaction above.
     @ViewBuilder
-    private var fields: some View {
-        if let wallet = transaction.wallet {
-            WalletLabel(title: Strings.Common.wallet, wallet: wallet)
-        }
-        if let card = transaction.card {
-            LabeledContent(Strings.Common.card) {
-                HStack(spacing: 6) {
-                    CardMark(card: card, height: 18)
-                    Text(card.displayName)
-                }
+    private var detailNotes: some View {
+        if !transaction.note.isEmpty {
+            FormFieldRow(title: Strings.Common.note, systemImage: TransactionFieldSymbol.note) {
+                Text(transaction.note)
             }
         }
-        if !transaction.note.isEmpty {
-            LabeledContent(Strings.Common.note, value: transaction.note)
-        }
         if !transaction.withName.isEmpty {
-            LabeledContent(Strings.Common.with, value: transaction.withName)
+            FormFieldRow(title: Strings.Common.with, systemImage: TransactionFieldSymbol.with) {
+                Text(transaction.withName)
+            }
         }
         if !transaction.eventName.isEmpty {
-            LabeledContent(Strings.Common.event, value: transaction.eventName)
+            FormFieldRow(title: Strings.Common.event, systemImage: TransactionFieldSymbol.event) {
+                Text(transaction.eventName)
+            }
         }
     }
 }
 
-/// The category, the amount in color, and the date.
+/// The category and the amount in color. The day is the next row, set apart from the amount.
 private struct TransactionDetailHeader: View {
     let transaction: Transaction
 
@@ -173,9 +184,6 @@ private struct TransactionDetailHeader: View {
                     ReimbursementNetText(transaction: transaction)
                         .font(.title3)
                 }
-                Text(transaction.day.date().formatted(date: .complete, time: .omitted))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 4)
