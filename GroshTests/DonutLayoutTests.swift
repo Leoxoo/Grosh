@@ -123,10 +123,24 @@ struct DonutLayoutTests {
         #expect(fit == .init(ownCount: 3, everythingElseHasBalloon: true))
     }
 
-    /// When even everything that's left is too thin for a leg, it is a sliver of the ring with no balloon.
-    @Test func anEverythingElseTooThinForALegHasNoBalloon() {
-        #expect(DonutLayout.fit(shares: [0.97, 0.027, 0.003], radii: radii) == .init(ownCount: 2, everythingElseHasBalloon: false))
+    /// Everything else needs room for its leg too, so while the rest is too thin, the next smallest category joins it.
+    @Test func aTooThinEverythingElseTakesInTheNextCategory() {
+        // The two 0.3% make 0.6%, too thin, so the 9.4% joins them.
+        #expect(
+            DonutLayout.fit(shares: [0.6, 0.3, 0.094, 0.003, 0.003], radii: radii)
+                == .init(ownCount: 2, everythingElseHasBalloon: true)
+        )
+        #expect(DonutLayout.fit(shares: [0.97, 0.027, 0.003], radii: radii) == .init(ownCount: 1, everythingElseHasBalloon: true))
+    }
+
+    /// The largest category never joins Everything else: when all the rest is still too thin for a leg, the largest keeps
+    /// its balloon and the rest is a sliver with none.
+    @Test func theLargestAlwaysKeepsItsBalloon() {
         #expect(DonutLayout.fit(shares: [0.997, 0.003], radii: radii) == .init(ownCount: 1, everythingElseHasBalloon: false))
+        #expect(
+            DonutLayout.fit(shares: [0.996, 0.002, 0.002], radii: radii)
+                == .init(ownCount: 1, everythingElseHasBalloon: false)
+        )
     }
 
     /// Twenty small categories can't all float near their slices, so the smallest share Everything else.

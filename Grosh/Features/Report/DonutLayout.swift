@@ -143,33 +143,27 @@ nonisolated struct DonutLayout {
     // MARK: How many slices
 
     /// How to show categories that are `shares` of the side, largest first: the most that get a slice and balloon of their
-    /// own while every balloon floats within ``Radii/maximumDrift`` of its slice and every slice with a balloon has room for
-    /// its leg (``Radii/hasRoomForLeg(fraction:slant:)``). The rest share Everything else, which has a balloon too when its
-    /// slice has room for a leg coming straight in; when even that is too thin, it is only a sliver of the ring.
-    /// Everything else never holds just one category that could have had its own balloon: that one gets it instead, in
-    /// the same room.
+    /// own while every balloon floats within ``Radii/maximumDrift`` of its slice and every slice has room for its leg
+    /// (``Radii/hasRoomForLeg(fraction:slant:)``). The rest share Everything else, which needs room for its own leg too,
+    /// so while it is too thin, the smallest category with a slice of its own joins it. The largest never does: when
+    /// everything but it is still too thin for a leg, the largest keeps its balloon and Everything else is only a sliver
+    /// of the ring. Everything else never holds just one category that could have had its own balloon: that one gets it
+    /// instead, in the same room.
     static func fit(shares: [Double], radii: Radii) -> Fit {
         let count = shares.count
         guard count > 1 else { return Fit(ownCount: count, everythingElseHasBalloon: false) }
         for own in stride(from: count, through: 1, by: -1) {
             var fractions = Array(shares.prefix(own))
-            var withBalloons = Array(fractions.indices)
-            var restHasBalloon = false
             if own < count {
-                let rest = shares[own...].reduce(0, +)
-                fractions.append(rest)
-                restHasBalloon = radii.hasRoomForLeg(fraction: rest, slant: 0)
-                if restHasBalloon {
-                    withBalloons.append(own)
-                }
+                fractions.append(shares[own...].reduce(0, +))
             }
-            guard fits(fractions, withBalloons: withBalloons, radii: radii) else { continue }
-            if own == count - 1, restHasBalloon {
+            guard fits(fractions, withBalloons: Array(fractions.indices), radii: radii) else { continue }
+            if own == count - 1 {
                 return Fit(ownCount: count, everythingElseHasBalloon: false)
             }
-            return Fit(ownCount: own, everythingElseHasBalloon: restHasBalloon)
+            return Fit(ownCount: own, everythingElseHasBalloon: own < count)
         }
-        return Fit(ownCount: 0, everythingElseHasBalloon: true)
+        return Fit(ownCount: 1, everythingElseHasBalloon: false)
     }
 
     /// Whether the balloons of the slices `withBalloons`, among slices of `fractions`, all fit round the circle, each within

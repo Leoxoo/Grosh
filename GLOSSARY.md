@@ -233,7 +233,7 @@ The Report's card splitting Income and Spent into their parent categories, as do
 The two views of Income or Spent details: Breakdown lists the parent categories with their shares, and Trend bars each Step of the period.
 
 **Everything else**:
-The one slice of a Category report donut that holds every parent category too small, or too crowded, for a slice of its own. When even it is too thin for a leg, it has no icon.
+The one slice of a Category report donut that holds every parent category too small, or too crowded, for a slice of its own. It needs room for its own leg too: while it is too thin, the next smallest category joins it, but never the largest. When everything but the largest is still too thin, it has no icon.
 
 **Step**:
 One bar or row of Net income and Trend: a day, week, month, quarter or year of the period, cut at the period's edges and at today. A Day or Week range splits into days, a Month into weeks, a Quarter or Year into months, and All time or a custom range by its length.
