@@ -3,7 +3,8 @@ import SwiftUI
 
 /// The chart of a Month graph tab: the running total as a line in the tab's color across the whole month, from zero
 /// at the left edge, over the gray line it is compared with, then dotted from today to the month's end with what is
-/// still scheduled, and a marker with a popup on the selected day. Scrubbing across the chart moves the marker from day
+/// still scheduled while Settings → Month graph shows it (``MonthGraphDisplay``), and a marker with a popup on the
+/// selected day. Scrubbing across the chart moves the marker from day
 /// to day. A few days are named along the bottom, and a few amounts up the right side, shortened as in "5K".
 struct MonthGraphChart: View {
     /// The dots of the line of what is still scheduled, which the legend matches.
@@ -13,6 +14,7 @@ struct MonthGraphChart: View {
     /// The day the marker and popup are on.
     @Binding var selection: CalendarDay
 
+    @Environment(\.monthGraphDisplay) private var display
     /// Room above the plot for the popup, growing with the text size.
     @ScaledMetric(relativeTo: .subheadline) private var popupHeight: CGFloat = 66
     /// More room above the plot for each Occurrence the popup lists.
@@ -26,7 +28,8 @@ struct MonthGraphChart: View {
                 .lineStyle(StrokeStyle(lineWidth: 1))
                 .annotation(position: .top, spacing: 0, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
                     MonthGraphPopup(
-                        popup: popup, currencyCode: graph.currencyCode, comparisonName: graph.comparison.name
+                        popup: popup, currencyCode: graph.currencyCode, comparisonName: graph.comparison.name,
+                        showsScheduled: display.showsScheduledLine
                     )
                 }
 
@@ -40,7 +43,7 @@ struct MonthGraphChart: View {
                 .foregroundStyle(graph.side.color)
                 .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
 
-            if let scheduledLine = graph.scheduledLine {
+            if let scheduledLine {
                 // In steps, so each payment rises on its own due day instead of sloping across it.
                 line(scheduledLine, series: "Scheduled")
                     .interpolationMethod(.stepEnd)
@@ -52,8 +55,8 @@ struct MonthGraphChart: View {
                 marker(at: comparison)
                     .foregroundStyle(.comparison)
             }
-            // On the line through today, or on the dotted line after it.
-            if let total = popup.total ?? popup.expected {
+            // On the line through today, or on the dotted line after it while it is drawn.
+            if let total = popup.total ?? (display.showsScheduledLine ? popup.expected : nil) {
                 marker(at: total)
                     .foregroundStyle(graph.side.color)
             }
@@ -90,7 +93,12 @@ struct MonthGraphChart: View {
         .accessibilityHidden(true)
         .frame(height: 150)
         // Room for the longest popup, so the plot stays put as the marker moves.
-        .padding(.top, popupHeight + occurrenceHeight * CGFloat(graph.mostScheduledOnADay))
+        .padding(.top, popupHeight + occurrenceHeight * CGFloat(display.showsScheduledLine ? graph.mostScheduledOnADay : 0))
+    }
+
+    /// The dotted line, or `nil` while Settings → Month graph hides it.
+    private var scheduledLine: [MonthGraph.Point]? {
+        display.showsScheduledLine ? graph.scheduledLine : nil
     }
 
     /// `points` joined into one line, kept apart from the chart's other lines by `series`.
@@ -117,7 +125,7 @@ struct MonthGraphChart: View {
     /// From zero, or below it when refunds take Spent under zero, to the highest total of any line, and at least one
     /// whole unit of money tall, so a flat line at zero sits at the bottom of an axis that reads in whole amounts.
     private var totalsDomain: ClosedRange<Double> {
-        let lines = graph.line + (graph.comparisonLine ?? []) + (graph.scheduledLine ?? [])
+        let lines = graph.line + (graph.comparisonLine ?? []) + (scheduledLine ?? [])
         let totals = lines.map { Double($0.total.cents) }
         let lowest = min(totals.min() ?? 0, 0)
         return lowest...max(totals.max() ?? 0, lowest + 100)
@@ -133,14 +141,16 @@ struct MonthGraphChart: View {
 }
 
 /// The popup over the marker: the selected day's date, the running total through it or, on a day still to come, the
-/// total expected by then and what is scheduled that day, and the gray line's total there under the legend's name for
-/// it.
+/// total expected by then and what is scheduled that day while the dotted line is drawn, and the gray line's total there
+/// under the legend's name for it.
 private struct MonthGraphPopup: View {
     let popup: MonthGraph.Popup
     /// The currency the graph's totals are in, which what is scheduled counts in.
     let currencyCode: String
     /// What the legend calls the gray line: "Average" or "Last year".
     let comparisonName: String
+    /// Whether the dotted line is drawn, and so whether the popup says what is expected and scheduled on a day to come.
+    let showsScheduled: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -152,12 +162,12 @@ private struct MonthGraphPopup: View {
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
             }
-            if let expected = popup.expected {
+            if showsScheduled, let expected = popup.expected {
                 Text(Strings.Home.expected(expected.formatted()))
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
             }
-            ForEach(popup.scheduled) { occurrence in
+            ForEach(showsScheduled ? popup.scheduled : []) { occurrence in
                 // Each counts toward the tab, by what it adds to the tab's total.
                 if let counted = occurrence.countedAmount(in: currencyCode) {
                     Text(Strings.Home.namedAmount(occurrence.recurring.name, counted.amount.formatted()))

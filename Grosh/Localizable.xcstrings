@@ -7,17 +7,32 @@
     "A category you choose" : {
 
     },
+    "A made-up month. These settings apply to the Month graph on Home and to the comparison in Income and Spent details." : {
+      "comment" : "Footer under the Month graph settings' preview."
+    },
     "Choose Reward Categories" : {
 
     },
     "Checked Reward categories show on Best Card. One you check goes at the end." : {
 
     },
+    "Difference in the popup" : {
+      "comment" : "Switch in Settings → Month graph."
+    },
     "Drag to change the order of the tiles on Best Card." : {
 
     },
+    "Gym" : {
+      "comment" : "Name of a made-up scheduled payment in the Month graph settings' preview."
+    },
+    "Internet" : {
+      "comment" : "Name of a made-up scheduled payment in the Month graph settings' preview."
+    },
     "Layout" : {
 
+    },
+    "Month graph" : {
+      "comment" : "Settings row and page title for the Month graph's settings."
     },
     "One Column" : {
 
@@ -33,6 +48,15 @@
     },
     "Rotating categories" : {
 
+    },
+    "Salary" : {
+      "comment" : "Name of a made-up scheduled income in the Month graph settings' preview."
+    },
+    "Scheduled payments line" : {
+      "comment" : "Switch in Settings → Month graph."
+    },
+    "Shade the difference" : {
+      "comment" : "Switch in Settings → Month graph."
     },
     "Three Columns" : {
 

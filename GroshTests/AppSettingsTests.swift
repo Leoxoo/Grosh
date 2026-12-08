@@ -14,6 +14,20 @@ struct AppSettingsTests {
         #expect(AppSettings.isTotalHidden.key == "home.isTotalHidden")
         #expect(AppSettings.isComparisonCardShown.key == "report.comparisonCard.isShown")
         #expect(AppSettings.debtsLoansGrouping.key == "debtsLoans.grouping")
+        #expect(AppSettings.showsDifferenceShading.key == "monthGraph.showsDifferenceShading")
+        #expect(AppSettings.showsDifferenceInPopup.key == "monthGraph.showsDifferenceInPopup")
+        #expect(AppSettings.showsScheduledLine.key == "monthGraph.showsScheduledLine")
+    }
+
+    /// Settings → Month graph's switches start on, for a new user and for one updating from a version without them.
+    @Test func theMonthGraphSwitchesStartOn() {
+        #expect(AppSettings.showsDifferenceShading.defaultValue)
+        #expect(AppSettings.showsDifferenceInPopup.defaultValue)
+        #expect(AppSettings.showsScheduledLine.defaultValue)
+        let display = MonthGraphDisplay()
+        #expect(display.showsDifferenceShading)
+        #expect(display.showsDifferenceInPopup)
+        #expect(display.showsScheduledLine)
     }
 
     /// A renamed raw value would read back as nothing, and the user's choice would start over at the default.
