@@ -182,9 +182,6 @@ struct MonthGraphCard: View {
                 tab(income)
             }
             MonthGraphChart(graph: graph, selection: selection)
-                // The chart swaps tabs at once while the tab's bar animates: morphing Spent's line into Income's, each on
-                // its own scale, logged "Invalid frame dimension (negative or non-finite)" on every switch.
-                .transaction { $0.animation = nil }
             MonthGraphLegend(graph: graph, comparesWithLastYear: comparesWithLastYear)
                 // Clear of the day numbers under the chart.
                 .padding(.top, 8)
