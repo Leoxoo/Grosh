@@ -2,10 +2,10 @@ import Charts
 import SwiftUI
 
 /// The chart of a Month graph tab: the running total as a line in the tab's color across the whole month, from zero
-/// at the left edge, over the gray line it is compared with, then dotted from today to the month's end with what is
-/// still scheduled while Settings → Month graph shows it (``MonthGraphDisplay``), and a marker with a popup on the
-/// selected day. Scrubbing across the chart moves the marker from day
-/// to day. A few days are named along the bottom, and a few amounts up the right side, shortened as in "5K".
+/// at the left edge, over the gray line it is compared with and the Difference shading between the two, then dotted
+/// from today to the month's end with what is still scheduled, each while Settings → Month graph shows it
+/// (``MonthGraphDisplay``), and a marker with a popup on the selected day. Scrubbing across the chart moves the marker
+/// from day to day. A few days are named along the bottom, and a few amounts up the right side, shortened as in "5K".
 struct MonthGraphChart: View {
     /// The dots of the line of what is still scheduled, which the legend matches.
     static let scheduledStroke = StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round, dash: [0, 5])
@@ -19,6 +19,8 @@ struct MonthGraphChart: View {
     @ScaledMetric(relativeTo: .subheadline) private var popupHeight: CGFloat = 66
     /// More room above the plot for each Occurrence the popup lists.
     @ScaledMetric(relativeTo: .caption) private var occurrenceHeight: CGFloat = 16
+    /// How wide the chart is, which the popup may be no wider than.
+    @State private var width = CGFloat.infinity
 
     var body: some View {
         let popup = graph.popup(on: selection)
@@ -29,8 +31,9 @@ struct MonthGraphChart: View {
                 .annotation(position: .top, spacing: 0, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
                     MonthGraphPopup(
                         popup: popup, currencyCode: graph.currencyCode, comparisonName: graph.comparison.name,
-                        showsScheduled: display.showsScheduledLine
+                        showsScheduled: display.showsScheduledLine, showsDifference: display.showsDifferenceInPopup
                     )
+                    .proposingWidth(width)
                 }
 
             if let comparisonLine = graph.comparisonLine {
@@ -81,6 +84,11 @@ struct MonthGraphChart: View {
                 }
             }
         }
+        .chartBackground { proxy in
+            if display.showsDifferenceShading {
+                MonthGraphDifferenceShading(segments: graph.differenceShading, proxy: proxy)
+            }
+        }
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 Rectangle()
@@ -92,6 +100,7 @@ struct MonthGraphChart: View {
         // The headline already says the amount so far, and the line's positions mean nothing read aloud.
         .accessibilityHidden(true)
         .frame(height: 150)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // Room for the longest popup, so the plot stays put as the marker moves.
         .padding(.top, popupHeight + occurrenceHeight * CGFloat(display.showsScheduledLine ? graph.mostScheduledOnADay : 0))
     }
@@ -142,7 +151,8 @@ struct MonthGraphChart: View {
 
 /// The popup over the marker: the selected day's date, the running total through it or, on a day still to come, the
 /// total expected by then and what is scheduled that day while the dotted line is drawn, and the gray line's total there
-/// under the legend's name for it.
+/// under the legend's name for it, followed by the Difference, signed and tinted red where it is worse and green where
+/// it is better, while Settings → Month graph shows it. Where that row is too wide, the Difference drops its cents.
 private struct MonthGraphPopup: View {
     let popup: MonthGraph.Popup
     /// The currency the graph's totals are in, which what is scheduled counts in.
@@ -151,6 +161,8 @@ private struct MonthGraphPopup: View {
     let comparisonName: String
     /// Whether the dotted line is drawn, and so whether the popup says what is expected and scheduled on a day to come.
     let showsScheduled: Bool
+    /// Whether the gray line's row ends with the Difference.
+    let showsDifference: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -177,14 +189,115 @@ private struct MonthGraphPopup: View {
                 }
             }
             if let comparison = popup.comparison {
-                Text(Strings.Home.namedAmount(comparisonName, comparison.formatted()))
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    comparisonRow(comparison, showsCents: true)
+                    comparisonRow(comparison, showsCents: false)
+                }
             }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(Color.secondary.opacity(0.12), in: .rect(cornerRadius: 8))
+    }
+
+    /// The gray line's total under its name, then the Difference with or without its cents while it is shown.
+    private func comparisonRow(_ comparison: Money, showsCents: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(Strings.Home.namedAmount(comparisonName, comparison.formatted()))
+                .foregroundStyle(.secondary)
+            if showsDifference, let difference = popup.difference {
+                Text(difference.signedFormatted(showsCents: showsCents))
+                    .fontWeight(.semibold)
+                    .foregroundStyle(differenceColor)
+            }
+        }
+        .font(.caption)
+        .monospacedDigit()
+        .lineLimit(1)
+    }
+
+    /// Green where the Difference is better for the tab and red where it is worse, as the shading is; gray where there
+    /// is none.
+    private var differenceColor: Color {
+        switch popup.isDifferenceBetter {
+        case true?: SpentOrIncome.income.color
+        case false?: SpentOrIncome.spent.color
+        case nil: .secondary
+        }
+    }
+}
+
+/// The Difference shading under a Month graph's lines: each segment's gap between the line and the gray line, a day at a
+/// time, in a gradient that is strongest at the line and clear at the gray line, red where the Difference is worse and
+/// green where it is better.
+private struct MonthGraphDifferenceShading: View {
+    /// How strong the tint is at the line.
+    static let opacity = 0.5
+
+    let segments: [MonthGraph.DifferenceSegment]
+    /// Where the chart plots its values.
+    let proxy: ChartProxy
+
+    var body: some View {
+        GeometryReader { geometry in
+            Canvas { context, _ in
+                guard let plotFrame = proxy.plotFrame else { return }
+                let origin = geometry[plotFrame].origin
+                for segment in segments {
+                    let color = (segment.isBetter ? SpentOrIncome.income : SpentOrIncome.spent).color
+                    let gradient = Gradient(colors: [color.opacity(Self.opacity), color.opacity(0)])
+                    for (start, end) in zip(segment.points, segment.points.dropFirst()) {
+                        guard let lineStart = place(start.position, start.lineCents, from: origin),
+                              let lineEnd = place(end.position, end.lineCents, from: origin),
+                              let grayStart = place(start.position, start.comparisonCents, from: origin),
+                              let grayEnd = place(end.position, end.comparisonCents, from: origin)
+                        else { continue }
+                        var day = Path()
+                        day.addLines([lineStart, lineEnd, grayEnd, grayStart])
+                        day.closeSubpath()
+                        // From halfway along the line's edge to halfway along the gray line's, so the tint fades
+                        // across the gap however the two slope.
+                        context.fill(day, with: .linearGradient(
+                            gradient, startPoint: midpoint(lineStart, lineEnd), endPoint: midpoint(grayStart, grayEnd)
+                        ))
+                    }
+                }
+            }
+        }
+    }
+
+    /// Where a total of `cents` at `position` across the period sits in the canvas, the plot's corner being at `origin`.
+    private func place(_ position: Double, _ cents: Double, from origin: CGPoint) -> CGPoint? {
+        proxy.position(for: (position, cents)).map { CGPoint(x: $0.x + origin.x, y: $0.y + origin.y) }
+    }
+
+    private func midpoint(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
+        CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+    }
+}
+
+private extension View {
+    /// Proposes `width` to the view, and no more than that however much room it is offered or when it is offered none,
+    /// as a chart offers its annotations, so a ``SwiftUI/ViewThatFits`` inside it can tell what fits. The view takes the
+    /// size it needs within that.
+    func proposingWidth(_ width: CGFloat) -> some View {
+        ProposingWidth(width: width) { self }
+    }
+}
+
+/// Lays out its one view at the width it is given at most: see ``SwiftUI/View/proposingWidth(_:)``.
+private struct ProposingWidth: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(childProposal(proposal)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: childProposal(proposal))
+    }
+
+    private func childProposal(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: min(proposal.width ?? width, width), height: proposal.height)
     }
 }
