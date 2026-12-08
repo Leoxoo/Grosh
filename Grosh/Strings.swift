@@ -902,6 +902,7 @@ nonisolated enum Strings {
         static let clearFilters: LocalizedStringResource = "Clear Filters"
         static let netTotal: LocalizedStringResource = "Net total"
         static let noMatching: LocalizedStringResource = "No Matching Transactions"
+        static let topMatches: LocalizedStringResource = "Top Matches"
         static let tryChangingFilters: LocalizedStringResource = "Try changing the filters."
         static let cardTotalFooter: LocalizedStringResource = "The list's header shows the Card's total for the period."
         static let dateRange: LocalizedStringResource = "Date Range"

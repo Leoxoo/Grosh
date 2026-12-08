@@ -19,6 +19,7 @@ enum BenchmarkBudgets {
     static let steps: [String: Double] = [
         "Home Month graph work for a month 2½ years back": 62,
         "Transactions body work for a month 2½ years back": 15,
+        "build the search index of every transaction": 176,
         "launch: open store + startup work": 18,
         "launch: open store + startup work + first frame of Home": 249,
         "open Account": 57,
@@ -35,8 +36,10 @@ enum BenchmarkBudgets {
         "save a new transaction with Home and Transactions open": 184,
         "scroll: a screenful (13) of transaction rows": 40,
         "scroll: a screenful (13) of transaction rows paid with a Card with a photo": 41,
-        "search for \"12\" and group the results by day": 83,
-        "search for \"Lunch\" and group the results by day": 79,
+        "search for \"12\" and group the results by day": 20,
+        "search for \"Lunch\" and group the results by day": 40,
+        "search for \"Lunhc\" and group the results by day": 27,
+        "update the search index after a transaction is saved": 6,
     ]
 }
 

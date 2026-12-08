@@ -75,7 +75,8 @@ struct PersonSearchTests {
 
     @Test func theWithFilterAndSearchTextNarrowEachOther() {
         #expect(notes(matching: TransactionFilter(searchText: "coffee", person: anna)) == ["coffee"])
-        #expect(notes(matching: TransactionFilter(searchText: "lunch", person: anna)).isEmpty)
+        // Anna's dinner is related to lunch, so it may be found too, but never the lunch she wasn't at.
+        #expect(!notes(matching: TransactionFilter(searchText: "lunch", person: anna)).contains("lunch"))
     }
 
     @Test func theWithFilterKeepsAHiddenPersonsHistory() throws {

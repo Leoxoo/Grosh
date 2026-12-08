@@ -25,6 +25,7 @@ private struct TransactionListContent: View {
     @Binding var selectedTransaction: Transaction?
 
     @NotDeletedTransactions private var transactions: [Transaction]
+    @Environment(\.modelContext) private var context
     /// The Wallet selector's balances, from the saved month totals.
     @SavedWalletBalances private var balances
     @Query private var recurringTransactions: [RecurringTransaction]
@@ -66,10 +67,14 @@ private struct TransactionListContent: View {
     }
 
     var body: some View {
+        let search = TransactionSearch.of(context)
         let listing = TransactionListing(
-            transactions, ledger: $transactions, showing: walletSelection, on: period.days(today: today), filter: filter
+            transactions, ledger: $transactions, showing: walletSelection, on: period.days(today: today), filter: filter,
+            found: filter.isSearching ? search.hits(for: filter.searchText) ?? [] : nil
         )
         let shown = listing.transactions
+        // While the first results of a search are on their way, its No Results stays hidden.
+        let isFinding = filter.isSearching && !search.hasFinished(filter.searchText)
         let periods = strip(for: listing.selected)
         // Both places the Wallet selector shows, under the title and in the bar once the header has risen, show the
         // balances read here once.
@@ -84,7 +89,7 @@ private struct TransactionListContent: View {
         let highlighted = isSelecting ? chosen : Set([selectedTransaction].compactMap { $0 })
 
         list {
-            if shown.isEmpty && filter.isOn {
+            if shown.isEmpty && filter.isOn && !isFinding {
                 Section {
                     NoMatchingTransactionsView(filter: filter)
                 }
@@ -100,6 +105,7 @@ private struct TransactionListContent: View {
                 }
             }
 
+            TransactionTopMatchesSection(transactions: listing.topMatches) { row($0, in: listing, showsDay: true) }
             switch grouping {
             case .day:
                 TransactionDaySections(
@@ -145,6 +151,11 @@ private struct TransactionListContent: View {
             .risingWithTabRootTitle(scroll)
         }
         .searchBehindButton(text: $filter.searchText, isOpen: $isSearchPresented, prompt: Strings.Common.searchPrompt)
+        // Searched away from the screen, after a short pause while more is typed (``TransactionSearch``).
+        .task(id: filter.searchText) { await search.search(filter.searchText) }
+        .onChange(of: isSearchPresented) {
+            if isSearchPresented { search.prepare() }
+        }
         .onChange(of: listing.selection) {
             // A wallet with a shorter history may not reach back to the period being shown.
             period.showCurrentPeriod(currentPeriod, unlessOfferedBy: periods)

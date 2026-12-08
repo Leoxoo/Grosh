@@ -37,6 +37,9 @@
     "Three Columns" : {
 
     },
+    "Top Matches" : {
+      "comment" : "Header over the few search results that answer the search best, above the results by day."
+    },
     "Two Columns" : {
 
     },

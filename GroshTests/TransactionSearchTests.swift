@@ -42,8 +42,10 @@ struct TransactionSearchTests {
             record(-2_00, "no category"),
         ]
 
-        #expect(search("cafe", in: all) == ["flat white"])
-        #expect(search("restaurant", in: all) == ["dinner"])
+        // Cafés and restaurants are related, so each search may find the other too.
+        #expect(search("cafe", in: all).contains("flat white"))
+        #expect(search("restaurant", in: all).contains("dinner"))
+        #expect(!search("cafe", in: all).contains("no category"))
     }
 
     @Test func findsEveryTransactionPaidWithACardByItsName() throws {

@@ -5,14 +5,29 @@ import SwiftUI
 /// by the filters. Each result opens its detail. Use inside a `NavigationStack`.
 struct TransactionSearchView: View {
     @NotDeletedTransactions private var transactions: [Transaction]
+    @Environment(\.modelContext) private var context
     @State private var filter = TransactionFilter()
     @State private var isSearchPresented = true
 
     var body: some View {
-        let listing = TransactionListing.search(transactions, filter: filter)
+        let search = TransactionSearch.of(context)
+        let listing = TransactionListing.search(
+            transactions, filter: filter, found: filter.isSearching ? search.hits(for: filter.searchText) ?? [] : nil
+        )
         let results = listing.transactions
+        let isFinding = filter.isSearching && !search.hasFinished(filter.searchText)
 
         List {
+            TransactionTopMatchesSection(transactions: listing.topMatches) { transaction in
+                NavigationLink {
+                    TransactionDetailView(transaction: transaction)
+                } label: {
+                    TransactionRow(
+                        transaction: transaction, showsDay: true, showsWalletIcon: listing.mixesWallets,
+                        listed: listing.listed
+                    )
+                }
+            }
             TransactionDaySections(transactions: results, listed: listing.listed) { transaction in
                 NavigationLink {
                     TransactionDetailView(transaction: transaction)
@@ -36,10 +51,13 @@ struct TransactionSearchView: View {
                     systemImage: "magnifyingglass",
                     description: Text(Strings.Search.searchDescription)
                 )
-            } else if results.isEmpty {
+            } else if results.isEmpty && !isFinding {
                 NoMatchingTransactionsView(filter: filter)
             }
         }
+        // Searched away from the screen, after a short pause while more is typed (``TransactionSearch``).
+        .task(id: filter.searchText) { await search.search(filter.searchText) }
+        .onAppear { search.prepare() }
         .searchable(text: $filter.searchText, isPresented: $isSearchPresented, prompt: Strings.Common.searchPrompt)
         .navigationTitle(Strings.Screens.search)
         #if os(iOS)

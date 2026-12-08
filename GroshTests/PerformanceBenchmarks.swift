@@ -129,14 +129,26 @@ struct PerformanceBenchmarks {
         report("save a new transaction with Home and Transactions open", Array(samples.dropFirst()))
     }
 
-    /// The work behind each keystroke in search, which looks through every transaction.
+    /// The work behind each keystroke in search: looking through the index of every transaction (away from the screen
+    /// in the app), then listing what it found by day. "Lunhc" is a typo, the slowest kind of search, compared with
+    /// every word in the transactions. Building the index happens once, in the background, as search first opens.
     @Test func searching() throws {
         try BenchmarkStore.prepare(at: Self.storeURL, years: Self.years)
         let container = try BenchmarkStore.open(at: Self.storeURL)
         let all = try container.mainContext.fetch(Grosh.Transaction.notDeleted)
-        for text in ["Lunch", "12"] {
+        var index = SearchIndex([])
+        time("build the search index of every transaction") {
+            index = SearchIndex(SearchDocument.of(all))
+        }
+        let saved = try #require(all.first)
+        time("update the search index after a transaction is saved") {
+            _ = index.updating(SearchDocument.of([saved]), removing: [])
+        }
+        for text in ["Lunch", "12", "Lunhc"] {
             time("search for \"\(text)\" and group the results by day") {
-                let listing = TransactionListing.search(all, filter: TransactionFilter(searchText: text))
+                let filter = TransactionFilter(searchText: text)
+                let found = index.hits(for: text, related: EnglishRelatedWords.shared)
+                let listing = TransactionListing.search(all, filter: filter, found: found)
                 _ = TransactionDay.days(of: listing.transactions, scheduled: [])
             }
         }

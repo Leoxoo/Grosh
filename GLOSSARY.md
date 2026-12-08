@@ -160,6 +160,14 @@ _Avoid_: Trash, recycle bin
 **Delete** / **Archive**:
 Archiving a wallet keeps it in place but out of the Total and the pickers, and pauses its Recurring transactions. Deleting a wallet, a transaction or a Recurring transaction moves it to Recently Deleted. A Card or category can only be deleted while it has no transactions; otherwise it is merged away or retired (a Card is archived, a category hidden).
 
+**Search**:
+Finding transactions across all time and every wallet, archived ones included, by what was typed: words in the note, With, People, Event, category, Card and its bank, and wallet, or an amount. Every word typed has to be found. Besides what was typed as it is, search also finds a bank by its short name ("bofa", "amex"), a word typed with a typo ("headphnes"), and words close in meaning ("earbuds" for "headphones"); it never finds less than the text typed as it is would.
+_Avoid_: Lookup, query
+
+**Top matches**:
+The few best answers to a Search, listed above the matches by day when search found something other than the text as typed, so a close typo or related word never buries what was meant.
+_Avoid_: Best results, suggestions
+
 ### Recurring transactions
 
 **Recurring transaction**:

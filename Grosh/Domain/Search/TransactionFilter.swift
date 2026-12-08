@@ -4,8 +4,9 @@ import SwiftData
 /// What a transaction list is narrowed to: search text and filters. Everything left empty matches every
 /// transaction.
 nonisolated struct TransactionFilter: Equatable {
-    /// Finds the text in a transaction's note, its category's name or the name of any of the people in its With,
-    /// ignoring case and accents. A number also finds amounts: `973` finds $973.17.
+    /// Finds the text in a transaction's note, With, people, Event, category, Card, the Card's bank or the wallet,
+    /// ignoring case and accents, and also by typo, short name or a word close in meaning (``SearchIndex``). A number
+    /// also finds amounts: `973` finds $973.17.
     var searchText = ""
     /// Only this wallet's transactions, in place of the wallet or Total the list is showing. Any wallet, archived
     /// ones and those left out of the Total included.
@@ -45,11 +46,9 @@ nonisolated struct TransactionFilter: Equatable {
             && lhs.excludedOnly == rhs.excludedOnly
     }
 
-    /// The search text trimmed and read as an amount once, for checking many transactions against the filter.
-    fileprivate struct Search {
+    /// The filters read once, for checking many transactions against them, search text aside.
+    fileprivate struct Filters {
         let filter: TransactionFilter
-        let query: String
-        let amount: AmountQuery?
         /// The transactions the filter's Person is in With on, read once from the Person rather than from each
         /// transaction's people, or `nil` with no Person filter.
         let withPerson: Set<PersistentIdentifier>?
@@ -57,19 +56,10 @@ nonisolated struct TransactionFilter: Equatable {
         init(_ filter: TransactionFilter) {
             self.filter = filter
             withPerson = filter.person.map { Set(($0.transactions ?? []).map(\.persistentModelID)) }
-            query = filter.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-            amount = query.isEmpty ? nil : AmountQuery(query)
         }
 
-        func matches(_ transaction: Transaction) -> Bool {
-            filter.passesFilters(transaction)
-                && withPerson?.contains(transaction.persistentModelID) != false
-                && (query.isEmpty
-                    || transaction.note.localizedStandardContains(query)
-                    || transaction.withName.localizedStandardContains(query)
-                    || transaction.category?.name.localizedStandardContains(query) == true
-                    || transaction.card?.name.localizedStandardContains(query) == true
-                    || amount?.matches(cents: transaction.amountCents) == true)
+        func pass(_ transaction: Transaction) -> Bool {
+            filter.passesFilters(transaction) && withPerson?.contains(transaction.persistentModelID) != false
         }
     }
 
@@ -128,9 +118,22 @@ nonisolated struct TransactionFilter: Equatable {
 }
 
 nonisolated extension Sequence where Element == Transaction {
-    /// The transactions that pass `filter`.
+    /// The transactions that pass `filter`, in the order given. Its search text is looked for in them through a
+    /// ``SearchIndex`` made of them for this search.
     func matching(_ filter: TransactionFilter) -> [Transaction] {
-        let search = TransactionFilter.Search(filter)
-        return self.filter(search.matches)
+        let filters = TransactionFilter.Filters(filter)
+        let passing = self.filter(filters.pass)
+        guard filter.isSearching else { return passing }
+        let hits = SearchIndex(SearchDocument.of(passing)).hits(for: filter.searchText, related: EnglishRelatedWords.shared)
+        let found = Set(hits.map(\.id))
+        return passing.filter { found.contains($0.persistentModelID) }
+    }
+
+    /// The transactions among `hits`, what a search of every transaction found, that pass `filter`'s other filters,
+    /// in the order given.
+    func matching(_ filter: TransactionFilter, among hits: [SearchHit]) -> [Transaction] {
+        let filters = TransactionFilter.Filters(filter)
+        let found = Set(hits.map(\.id))
+        return self.filter { found.contains($0.persistentModelID) && filters.pass($0) }
     }
 }
