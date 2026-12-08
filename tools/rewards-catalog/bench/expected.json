@@ -118,11 +118,11 @@
   "goldman-sachs-apple-card": [
     {"categories": [], "selection": "fixed", "rate": 2, "paysWith": "Apple Pay"},
     {"categories": ["everything-else"], "selection": "fixed", "rate": 1},
-    {"categories": [], "merchants": ["ChargePoint"], "selection": "fixed", "rate": 3, "paysWith": "Apple Pay", "requires": []},
     {"categories": [], "merchants": ["Exxon", "Mobil"], "selection": "fixed", "rate": 3, "paysWith": "Apple Pay", "requires": []},
     {"categories": [], "merchants": ["Ace Hardware"], "selection": "fixed", "rate": 3, "paysWith": "Apple Pay", "requires": []},
     {"categories": [], "merchants": ["Nike", "Uber", "Walgreens"], "selection": "fixed", "rate": 3, "paysWith": "Apple Pay", "requires": []},
-    {"categories": [], "merchants": ["Apple"], "selection": "fixed", "rate": 3, "requires": []}
+    {"categories": [], "merchants": ["Apple"], "selection": "fixed", "rate": 3, "requires": []},
+    {"categories": ["ev-charging"], "merchants": ["ChargePoint"], "selection": "fixed", "rate": 3, "paysWith": "Apple Pay", "requires": []}
   ],
   "u-s-bank-cash-plus": [
     {"categoriesAtLeast": ["utilities", "department-stores", "phone-internet", "entertainment", "fitness"], "selection": "choose", "rate": 5, "picks": 2, "capAmount": 2000, "capPeriod": "quarter"},

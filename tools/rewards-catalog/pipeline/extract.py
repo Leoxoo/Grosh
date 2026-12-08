@@ -54,7 +54,7 @@ import quarters  # noqa: E402
 
 CANDIDATES = fetch.CACHE / "candidates"
 SAVED_SETTINGS = fetch.CACHE / "ui-settings.json"
-PROMPT_VERSION = "11"
+PROMPT_VERSION = "12"
 DEFAULT_URL = "http://localhost:1234/v1"
 DEFAULT_MODEL = "k2-horizon-7b-uno-uncensored"
 # A reasoning model "thinks" before it answers and can spend a small reply limit on that alone (the first
@@ -241,10 +241,17 @@ RULE_SCHEMA = {
         "quote": {"type": "string"},
         "conditions": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["categories", "selection", "picks", "hasOtherChoices", "rate", "unit", "capAmount", "capPeriod",
-                 "requires", "paysWith", "merchants", "validFrom", "validTo", "firstMonths", "tier", "quote", "conditions"],
+    # Only what every rule says is required. The model leaves out a field that would be null, false or empty, and
+    # with_defaults fills it in: a local model writes about 40 tokens a second, and the nulls were half of every rule.
+    "required": ["categories", "selection", "rate", "quote"],
     "additionalProperties": False,
 }
+# Every field of a proposal, with what a field the model left out stands for. `unit` has none: it is read from the quote.
+RULE_DEFAULTS = {
+    "picks": None, "hasOtherChoices": False, "capAmount": None, "capPeriod": None, "requires": [], "paysWith": None,
+    "merchants": [], "validFrom": None, "validTo": None, "firstMonths": None, "tier": None, "conditions": [],
+}
+RULE_FIELDS = tuple(RULE_SCHEMA["properties"])
 
 # Categories a person added on the review page (`add_category`), kept in data/extra-categories.json and listed before Everything
 # else. They are in the same dicts as the built-in ones, which are rebuilt in place when one is added, so everything reading
@@ -305,7 +312,7 @@ SCHEMA = {
         "cardConditions": {"type": "array", "items": {"type": "string"}},
         "rules": {"type": "array", "items": RULE_SCHEMA},
     },
-    "required": ["cardConditions", "rules"],
+    "required": ["rules"],
     "additionalProperties": False,
 }
 
@@ -874,42 +881,45 @@ SYSTEM_PROMPT = "You extract credit card reward rules from web page text. Reply 
 
 
 def build_messages(card: dict, chunk: str) -> list[dict]:
-    """The prompt for one chunk of one card's page. Everything that is the same for every card comes first
-    and the card and its page text come last, so a server that caches the start of a prompt (most can)
-    reads the long instructions once instead of on every request."""
+    """The prompt for one chunk of one card's page. Everything that is the same for every card is the system message,
+    and the card and its page text are the user's, so a server that caches the start of a prompt reads the long
+    instructions once instead of on every request. LM Studio keeps its cache at message ends: with the instructions and
+    the card in one message, `qwen/qwen4-35b-a3b` read all ~1,400 instruction tokens again on every call (about 3.5 of the
+    5 seconds it took to read a 2,000-token prompt); as the system message they are read once."""
     categories = "\n".join(f"  - {name}: {CATEGORY_HELP[name]}" for name in CATEGORIES)
     unit = {"cashback": "cash back percent", "points": "points per dollar", "miles": "miles per dollar"}[card["rewardKind"]]
-    user = f"""Find the rates a credit card earns on purchases, in the text at the end.
+    instructions = f"""Find the rates a credit card earns on purchases, in the text the user gives.
 
 Rules:
-- Only rates for the card named at the end. The text may also describe other cards; ignore their rates.
+- Only rates for the card the user names. The text may also describe other cards; ignore their rates.
 - One entry per rate. categories must come from this list:
 {categories}
   Skip a rate that fits none of these, unless it is for a way of paying or named merchants (see paysWith and merchants).
-- selection: "fixed" when the rate always applies to one category (list exactly that one), or to a way of paying or named merchants. "choose" when the cardholder picks which categories earn the rate. "top-spend" when the card applies the rate by itself to the eligible category where the cardholder spends the most. For "choose" and "top-spend", list every eligible category that is in the list above, set picks to how many categories earn the rate (1 for "your top category"), and set hasOtherChoices to true if the text also lists eligible categories that are not in the list above. For "fixed", picks is null and hasOtherChoices is false.
-- "rotating" when the issuer changes the bonus categories every quarter or month (such as "5% in bonus categories that change each quarter"): leave categories as [] unless the text names them for a stated period, set picks to null and hasOtherChoices to false, and include requires ["activation"] if the text says to activate.
+- selection: "fixed" when the rate always applies to one category (list exactly that one), or to a way of paying or named merchants. "choose" when the cardholder picks which categories earn the rate. "top-spend" when the card applies the rate by itself to the eligible category where the cardholder spends the most. For "choose" and "top-spend", list every eligible category that is in the list above, set picks to how many categories earn the rate (1 for "your top category"), and set hasOtherChoices to true if the text also lists eligible categories that are not in the list above. For "fixed", leave out picks and hasOtherChoices.
+- "rotating" when the issuer changes the bonus categories every quarter or month (such as "5% in bonus categories that change each quarter"): leave categories as [] unless the text names them for a stated period, leave out picks and hasOtherChoices, and include requires ["activation"] if the text says to activate.
 - rate: the number alone (3 for "3%" and for "3X points").
-- unit: "percent" for cash back percent, "per-dollar" for points or miles per dollar.
+- unit: "percent" when the quote gives the rate as a percent, "per-dollar" when it gives points, miles or X per dollar.
 - quote: copy the exact words of one sentence or phrase from the text that states the rate. Do not change, shorten or join them.
-- capAmount and capPeriod: only if that same sentence limits how much spending earns the rate (for "up to $6,000 per year": 6000 and "year"; the period is month, quarter, year, or cycle for a billing cycle). Otherwise null for both.
-- requires: only what the text says the rate needs. "activation" (must activate or enroll), "issuer-booking" (must book through the issuer's travel site or portal), "{TIER_BOOST}" (a higher rate only for members of a banking relationship program, such as Bank of America Preferred Rewards: "earn up to 75% more", "as a Platinum Honors member"). Otherwise [].
-- paysWith: the wallet, app or payment service the purchase must be paid with, written as the text writes it ("Apple Pay", "PayPal", "Venmo"). Leave categories as [] if the rate is for any purchase paid that way, even when the text says online purchases. Otherwise null. Paying with this card itself doesn't count.
-- merchants: the stores or brands the rate applies only at, written as the text writes them ("Amazon", "Costco", "Whole Foods Market"). Leave categories as [] unless the rate also covers a whole category. Otherwise []. Booking through the issuer's own travel site is requires "issuer-booking", not a merchant.
-- tier: for a "{TIER_BOOST}" rate, the tier the text gives it: "gold", "platinum", "platinum-honors" or "diamond-honors". Otherwise null. A boosted rate is its own entry; the rate every cardholder earns is a separate entry without it.
-- validFrom and validTo: for a rate that applies only in a stated period, its first and last day as YYYY-MM-DD, and only when the text names the months and the year (October through December 2026 is 2026-10-01 and 2026-12-31). Otherwise null.
-- firstMonths: only if the text says the rate applies just during an introductory period after the account is opened ("first year", "first 6 months"): the length in months (12 for "first year"). Otherwise null.
-- conditions: copy, word for word, each sentence in the text that excludes or restricts this one rate: excluded stores, a minimum, who qualifies. These are often in footnotes, which repeat the rate with its exclusions. Never paraphrase. Use [] if there are none.
-- cardConditions (at the top level, not in a rule): copy, word for word, each sentence that limits several of this card's rates at once, such as how stores get categorized or limits on digital wallets. Do not repeat them in a rule's conditions. Use [] if there are none.
+- capAmount and capPeriod: only if that same sentence limits how much spending earns the rate (for "up to $6,000 per year": 6000 and "year"; the period is month, quarter, year, or cycle for a billing cycle). Otherwise leave both out.
+- requires: only what the text says the rate needs. "activation" (must activate or enroll), "issuer-booking" (must book through the issuer's travel site or portal), "{TIER_BOOST}" (a higher rate only for members of a banking relationship program, such as Bank of America Preferred Rewards: "earn up to 75% more", "as a Platinum Honors member"). Otherwise leave it out.
+- paysWith: the wallet, app or payment service the purchase must be paid with, written as the text writes it ("Apple Pay", "PayPal", "Venmo"). Leave categories as [] if the rate is for any purchase paid that way, even when the text says online purchases. Otherwise leave it out. Paying with this card itself doesn't count.
+- merchants: the stores or brands the rate applies only at, written as the text writes them ("Amazon", "Costco", "Whole Foods Market"). Leave categories as [] unless the rate also covers a whole category. Otherwise leave it out. Booking through the issuer's own travel site is requires "issuer-booking", not a merchant.
+- tier: for a "{TIER_BOOST}" rate, the tier the text gives it: "gold", "platinum", "platinum-honors" or "diamond-honors". Otherwise leave it out. A boosted rate is its own entry; the rate every cardholder earns is a separate entry without it.
+- validFrom and validTo: for a rate that applies only in a stated period, its first and last day as YYYY-MM-DD, and only when the text names the months and the year (October through December 2026 is 2026-10-01 and 2026-12-31). Otherwise leave them out.
+- firstMonths: only if the text says the rate applies just during an introductory period after the account is opened ("first year", "first 6 months"): the length in months (12 for "first year"). Otherwise leave it out.
+- conditions: copy, word for word, each sentence in the text that excludes or restricts this one rate: excluded stores, a minimum, who qualifies. These are often in footnotes, which repeat the rate with its exclusions. Never paraphrase. Leave it out if there are none.
+- cardConditions (at the top level, not in a rule): copy, word for word, each sentence that limits several of this card's rates at once, such as how stores get categorized or limits on digital wallets. Do not repeat them in a rule's conditions. Leave it out if there are none.
 - Ignore sign-up bonuses, statement credits, APRs, fees, and what points are worth.
-- If the text states no rate for the card, reply {{"cardConditions": [], "rules": []}}.
-
-Card: "{card["name"]}" (issued by {card["issuer"]}; it earns {unit}).
+- Leave out every field that would be null, false or an empty list: a rule needs only categories, selection, rate, unit and quote.
+- Write the JSON on one line, with no indentation.
+- If the text states no rate for the card, reply {{"rules": []}}."""
+    user = f"""Card: "{card["name"]}" (issued by {card["issuer"]}; it earns {unit}).
 
 Text:
 \"\"\"
 {chunk}
 \"\"\""""
-    return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
+    return [{"role": "system", "content": f"{SYSTEM_PROMPT}\n\n{instructions}"}, {"role": "user", "content": user}]
 
 
 def parse_reply(content: str) -> tuple[list, list]:
@@ -1296,13 +1306,25 @@ def _retype_top_spend(proposal):
             "hasOtherChoices": bool(listed and _count(listed.group(1)) > len(categories))}
 
 
+def with_defaults(proposal):
+    """A proposal with every field the model left out (RULE_DEFAULTS), and its unit read from its quote when it gave
+    none: a percent in the quote is percent, points, miles or X are per-dollar. A field the model did give is kept."""
+    if not isinstance(proposal, dict):
+        return proposal
+    filled = {**{field: (list(value) if isinstance(value, list) else value) for field, value in RULE_DEFAULTS.items()}, **proposal}
+    if filled.get("unit") is None and isinstance(filled.get("quote"), str):
+        quote = filled["quote"]
+        filled["unit"] = _rate_unit(quote) or ("percent" if "%" in quote else "per-dollar")
+    return filled
+
+
 def split_fixed(proposal) -> list:
     """Tidy-ups of what the model proposed that change nothing about its meaning: a rotating rule mislabeled
     as choose or top-spend is retyped, and a "fixed" rule that lists several categories says the rate applies to each, so it becomes one rule
     per category with the same quote, and each is then checked on its own. The model does this often
     ("3% on dining, groceries and streaming"); nothing about the rule changes. A "choose" or "top-spend" rule
     that picks as many categories as it lists is fixed in the same way."""
-    proposal = _unstated_cap(_retype_rotating(_fill_base_category(proposal)))
+    proposal = _unstated_cap(_retype_rotating(_fill_base_category(with_defaults(proposal))))
     categories = proposal.get("categories") if isinstance(proposal, dict) else None
     picks = proposal.get("picks") if isinstance(proposal, dict) else None
     if (
@@ -1431,7 +1453,9 @@ def _in_order(rules) -> list[dict]:
     return sorted(rules, key=lambda r: (r["categories"][0] if r["categories"] else "~", -r["rate"]))  # "~" sorts rotating rules last
 
 
-MAX_FOLLOW_UPS = 6
+# Rate sentences no rule covers after the chunks, asked about together in one call. One call per sentence cost a whole
+# reply each (497 of 1,066 calls on the full run of 2026-11); together they share one.
+MAX_FOLLOW_UPS = 12
 _REWARD_SENTENCE = re.compile(r"\b(earn|earns|earning|cash back|points|miles)\b", re.I)
 
 
@@ -1593,9 +1617,9 @@ def extract_card(
     and a status: ok, no-rules (the page states none), wrong-page (it doesn't name the card) or failed
     (the model could not be read for at least one chunk, so the result is incomplete).
 
-    After the chunks, each sentence that states a rate but that no accepted rule covers yet is asked about
-    on its own (up to MAX_FOLLOW_UPS), the longest first. The model skips sentences in a long chunk; asking alone
-    catches them. Before that, a long part the model returned no rules for is asked again in pieces
+    After the chunks, the sentences that state a rate but that no accepted rule covers yet are asked about together,
+    in one call (up to MAX_FOLLOW_UPS of them, the longest first). The model skips sentences in a long chunk; asking
+    about them apart from the page catches them. Before that, a long part the model returned no rules for is asked again in pieces
     (RETRY_CHUNK_CHARS). Last, the page's quarterly calendar gives the rotating rule a dated rule for each quarter
     it names that hasn't ended by `today` (calendar_rules); `calendar` is the text of the card's calendar page, if
     it has one, and only that page is read for quarters then.
@@ -1638,6 +1662,10 @@ def extract_card(
             elif condition.strip() not in candidate["cardConditions"]:
                 candidate["cardConditions"].append(condition.strip())
 
+    def uncovered(piece: str) -> bool:
+        rules = list(accepted.values())
+        return any(not _covered(sentence, rules) for sentence in _this_cards_sentences(piece, page, rows))
+
     failures = 0
     to_ask = [c for c in chunk_lines(model_text(text), max_chars) if has_rates(c)]
     for number, chunk in enumerate(to_ask, 1):
@@ -1651,22 +1679,18 @@ def extract_card(
         if not reply[0] and len(chunk) > RETRY_CHUNK_CHARS:
             # No rules for a part that states rates: qwen answers a long part with none at once and finds them in
             # its pieces. Follow-ups alone can't make up for it: they stop at MAX_FOLLOW_UPS.
-            for piece in (p for p in chunk_lines(chunk, RETRY_CHUNK_CHARS) if has_rates(p)):
+            # Only pieces with a rate sentence of this card's that no rule covers yet: a piece of another card's rates,
+            # or one the rules already cover, can add nothing (Discover's page asked 11 times, Wells Fargo Reflect's 6).
+            for piece in (p for p in chunk_lines(chunk, RETRY_CHUNK_CHARS) if uncovered(p)):
                 retry = ask(piece)  # like a follow-up, a miss here is no failure: the part's own reply was read
                 if retry is not None:
                     take(retry)
 
     this_cards = _this_cards_sentences(text, page, rows)
-    # The longest first: a sentence carries the cap and terms its heading leaves out, and once it is a rule the
-    # heading is covered and needn't use up a follow-up (or give the rule again without its cap).
-    candidate["followUps"] = 0
-    for sentence in sorted(this_cards, key=len, reverse=True) if follow_up else []:
-        if candidate["followUps"] == MAX_FOLLOW_UPS:
-            break
-        if _covered(sentence, list(accepted.values())):
-            continue
-        candidate["followUps"] += 1
-        reply = ask(sentence)  # a miss here is not a failure of the card: the chunks already covered the rest
+    asked = follow_up_sentences(this_cards, list(accepted.values())) if follow_up else []
+    candidate["followUps"] = len(asked)
+    if asked:
+        reply = ask("\n".join(asked))  # a miss here is not a failure of the card: the chunks already covered the rest
         if reply is not None:
             take(reply)
     quarters_text, quarters_url = quarters_page(card, text, calendar)
@@ -1674,7 +1698,7 @@ def extract_card(
         accepted.setdefault(_merge_key(rule), rule)  # two calendars naming a quarter the same way are one rule
     still_missing = [s for s in this_cards if not _covered(s, list(accepted.values()))]
 
-    candidate["rules"] = _in_order(without_covered(list(accepted.values())))
+    candidate["rules"] = _in_order(without_uncapped_twins(without_covered(list(accepted.values()))))
     candidate["needs"] = _needs(candidate["rules"])
     candidate["warnings"] = card_warnings(candidate["rules"]) + _missing_warning(still_missing)
     if failures:
@@ -1683,6 +1707,39 @@ def extract_card(
     elif not accepted:
         candidate["status"] = "no-rules"
     return candidate
+
+
+def follow_up_sentences(sentences: list[str], rules: list[dict]) -> list[str]:
+    """The rate sentences to ask about after the chunks: those no rule covers, the longest first, up to MAX_FOLLOW_UPS.
+    The longest go first because a sentence carries the cap and terms its heading leaves out ("3% Cash Back at U.S. Gas
+    Stations" above "3% cash back at U.S. gas stations on up to $6,000 per year"), and a sentence already inside a longer
+    one that is asked adds nothing."""
+    chosen: list[str] = []
+    for sentence in sorted(sentences, key=len, reverse=True):
+        if len(chosen) == MAX_FOLLOW_UPS:
+            break
+        flat = normalize(sentence)
+        if _covered(sentence, rules) or any(flat in normalize(longer) for longer in chosen):
+            continue
+        chosen.append(sentence)
+    return chosen
+
+
+def without_uncapped_twins(rules: list[dict]) -> list[dict]:
+    """The rules without one that is another with its cap left out: the same fixed rate on the same category, once from
+    a sentence that states the cap and once from a heading or tile that doesn't. A rate can't be both capped and not, and
+    the sentence that names the cap is the fuller reading. Rotating and chosen rates are left alone."""
+    def terms(rule):
+        key = list(_merge_key(rule))
+        key[5] = key[6] = None  # capAmount, capPeriod
+        return tuple(key)
+
+    def fixed(rule):
+        return rule["selection"] == "fixed" and rule["categories"]
+
+    capped = {terms(rule) for rule in rules if fixed(rule) and rule.get("capAmount") is not None}
+    return [rule for rule in rules
+            if not fixed(rule) or rule.get("capAmount") is not None or rule.get("capUnknown") or terms(rule) not in capped]
 
 
 def _this_cards_sentences(text: str, page: "CardPage", rows: dict[str, str]) -> list[str]:
@@ -1710,7 +1767,7 @@ def recheck_rejected(card: dict, candidate: dict, text: str) -> int:
     read_again = 0
     for key, rule in list(accepted.items()):  # a list the extraction named too few of is read from the page now
         if rule["selection"] in ("choose", "top-spend") and rule["verified"] == "page":
-            proposal = {**{f: rule.get(f) for f in RULE_SCHEMA["required"] if f != "quote"}, "quote": rule["evidence"]["quote"]}
+            proposal = {**{f: rule.get(f) for f in RULE_FIELDS if f != "quote"}, "quote": rule["evidence"]["quote"]}
             read = read_list(proposal, text, page_norm, rows)
             if read != proposal and validate_rule(read, page_norm, rows) is None:
                 del accepted[key]

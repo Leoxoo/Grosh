@@ -43,7 +43,7 @@ CARD_OPTIONS = {
 DECISION_VALUES = ("accept", "reject")
 # What a decision on a rule a person added keeps: the rule, and why the checks didn't back it, if they didn't.
 ADDED_FIELDS = ("added", "overrides")
-# What a rule a person adds starts from: the fields RULE_SCHEMA requires, besides the ones a rule can't be added without.
+# What a rule a person adds starts from: every field of a rule (extract.RULE_FIELDS), besides the ones a rule can't be added without.
 ADD_DEFAULTS = {
     "categories": [], "selection": "fixed", "picks": None, "hasOtherChoices": False, "capAmount": None, "capPeriod": None,
     "requires": [], "paysWith": None, "merchants": [], "validFrom": None, "validTo": None, "firstMonths": None, "tier": None,
@@ -226,7 +226,7 @@ def edit(candidate: dict, key: str, changes: dict, page_text: str | None, path: 
         raise ValueError("A rule read from the quarterly calendar can't be fixed: reject it, and fix the rotating bonus its rate comes from")
     if not changes or set(changes) - set(EDITABLE):
         raise ValueError(f"Only these can be changed: {', '.join(EDITABLE)}")
-    proposal = {field: rule.get(field) for field in extract.RULE_SCHEMA["required"] if field != "quote"}
+    proposal = {field: rule.get(field) for field in extract.RULE_FIELDS if field != "quote"}
     proposal.update(changes, quote=rule["evidence"]["quote"])
     page_norm, rows = (extract.normalize(page_text), extract.tier_rows(page_text)) if page_text else (None, None)
     categories = proposal.get("categories")

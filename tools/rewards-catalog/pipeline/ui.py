@@ -56,6 +56,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import colors  # noqa: E402
 import extract  # noqa: E402
 import fetch  # noqa: E402
+import opencard  # noqa: E402
 import publish  # noqa: E402
 import review  # noqa: E402
 
@@ -75,6 +76,7 @@ _score_spec = importlib.util.spec_from_file_location("bench_score", BENCH / "sco
 bench_score = importlib.util.module_from_spec(_score_spec)
 _score_spec.loader.exec_module(bench_score)
 SAVED_RUN = "saved"  # the benchmark's name for cache/candidates: the results the Cards tab and the review use
+OPENCARD_RUN = "opencard"  # the benchmark's name for OpenCard's rates (opencard.py), scored as a reference beside the runs
 # The settings a benchmark run records (never the key), and those the Benchmark tab may set for one run.
 RUN_SETTINGS = ("baseUrl", "model", "chunkChars", "followUps", "maxTokens", "timeoutSeconds", "responseMode", "tokenField",
                 "temperature", "reasoning", "extraBody", "promptSuffix")
@@ -150,6 +152,7 @@ class Paths:
     catalog: Path = publish.OUT  # committed, in Grosh/Resources: the accepted rules, as the app reads and bundles them
     bank_colors: Path = colors.BANK_COLORS  # committed, written by hand: each bank's Bank color
     expected: Path = BENCH / "expected.json"  # committed, written by hand: the benchmark cards' rules
+    opencard_ids: Path = opencard.ID_OVERRIDES  # committed, written by hand: {our card id: OpenCard's id, or null}
 
     @property
     def bench_runs(self) -> Path:
@@ -163,6 +166,16 @@ class Paths:
     @property
     def settings(self) -> Path:
         return self.cache / "ui-settings.json"
+
+    @property
+    def opencard(self) -> Path:
+        """OpenCard's card records as its API gave them (opencard.fetch_all)."""
+        return self.cache / "opencard"
+
+    @property
+    def opencard_candidates(self) -> Path:
+        """OpenCard's rates for the benchmark cards, written as candidates so the benchmark scores them like a run."""
+        return self.cache / "opencard-candidates"
 
     @property
     def color_proposals(self) -> Path:
@@ -361,6 +374,7 @@ class App:
         self._saved_file: tuple = (None, {})
         self._thread: threading.Thread | None = None
         self._bench_run: str | None = None  # the benchmark run the current job writes, if it is one
+        self._opencard_read: tuple = (None, {}, {})  # (what it was read from, their records, our id → theirs)
         self.code_at_start, self.page = code_stamp(), PAGE.read_bytes()
 
     def stale(self) -> bool:
@@ -468,6 +482,42 @@ class App:
     def candidate(self, card_id: str) -> dict | None:
         return fetch.read_json(self.paths.candidates / f"{card_id}.json", None)
 
+    # --- OpenCard, a second opinion ------------------------------------------------------
+
+    def opencard(self) -> tuple[dict[str, dict], dict[str, str]]:
+        """OpenCard's records and which of ours each is, read again only when a fetch, the hand-made matches or the seed change."""
+        stamp = tuple(path.stat().st_mtime if path.exists() else None
+                      for path in (self.paths.opencard / opencard.INDEX.name, self.paths.opencard_ids, self.paths.seed))
+        if self._opencard_read[0] != stamp:
+            records = opencard.load_records(self.paths.opencard) if self.paths.opencard.exists() else {}
+            matched = opencard.match_cards(self.cards(), records, opencard.load_overrides(self.paths.opencard_ids)) if records else {}
+            self._opencard_read = (stamp, records, {ours: theirs for ours, theirs in matched.items() if theirs in records})
+        return self._opencard_read[1], self._opencard_read[2]
+
+    def opencard_beside(self, card_id: str, review_rules: list[dict]) -> dict | None:
+        """OpenCard's rates for a card beside the rules a person hasn't rejected; None when OpenCard has no such card."""
+        records, matched = self.opencard()
+        if card_id not in matched:
+            return None
+        ours = [entry["rule"] for entry in review_rules if entry.get("decision") != "reject"]
+        beside = opencard.side_by_side(records[matched[card_id]], ours)
+        return {**beside, "onlyOurs": [review.describe(rule) for rule in beside["onlyOurs"]]}
+
+    def _opencard_folder(self) -> Path:
+        """The benchmark cards' OpenCard rates as candidates, written again whenever they changed."""
+        records, matched = self.opencard()
+        folder = self.paths.opencard_candidates
+        folder.mkdir(parents=True, exist_ok=True)
+        for card_id in self._expected():
+            path = folder / f"{card_id}.json"
+            if card_id in matched:
+                text = fetch.json_text(opencard.candidate_of(records[matched[card_id]]))
+                if not path.exists() or path.read_text(encoding="utf-8") != text:
+                    path.write_text(text, encoding="utf-8")
+            elif path.exists():
+                path.unlink()
+        return folder
+
     # --- the overview ----------------------------------------------------------------------
 
     def overview(self) -> dict:
@@ -504,9 +554,10 @@ class App:
                 # how many of its rules wait for a person, or were accepted or rejected (None: nothing to review)
                 "review": self._counts(card["id"], candidate, decisions),
                 "color": self._color_row(card, color_decisions, bank_colors),
+                "opencard": self._opencard_count(card["id"], candidate, decisions),
             })
         summary: dict[str, int] = {"cards": len(rows), "fetched": 0, "pending": 0, "extracted": 0, "failed": 0,
-                                   "colorsWaiting": 0, **dict.fromkeys(review.COUNTS, 0)}
+                                   "colorsWaiting": 0, "opencardDiffers": 0, **dict.fromkeys(review.COUNTS, 0)}
         for row in rows:
             summary["fetched"] += row["fetch"]["hasPage"]
             summary["pending"] += row["pending"]
@@ -515,11 +566,22 @@ class App:
             for name, count in (row["review"] or {}).items():
                 summary[name] += count
             summary["colorsWaiting"] += row["color"]["waiting"]
+            summary["opencardDiffers"] += bool(row["opencard"] and row["opencard"]["differs"])
+        records, matched = self.opencard()
         return {
             "cards": rows, "summary": summary, "settings": public_settings(settings), "promptVersion": extract.PROMPT_VERSION, "restart": RESTART if self.stale() else None,
             "catalog": catalog_terms(),
+            "opencard": {"cards": len(records), "matched": len(matched), "attribution": opencard.ATTRIBUTION,
+                         "fetchedAt": fetch.read_json(self.paths.opencard / opencard.INDEX.name, {}).get("fetchedAt")} if records else None,
             "job": self.job.snapshot(with_log=False) if self.job else None,
         }
+
+    def _opencard_count(self, card_id: str, candidate: dict | None, decisions: dict) -> dict | None:
+        """How many rates OpenCard and we disagree on for a card (None: OpenCard hasn't the card, or we've no rules yet)."""
+        if candidate is None:
+            return None
+        beside = self.opencard_beside(card_id, review.card_review(candidate, decisions)["rules"])
+        return None if beside is None else {"differs": beside["differs"], "rates": len(beside["rows"])}
 
     def _bank_colors(self) -> dict[str, str]:
         try:
@@ -590,6 +652,8 @@ class App:
             "page": page,
             "options": review.load_options(self.paths.options).get(card_id, {}),
             "color": self._color_detail(card),
+            "opencard": self.opencard_beside(card_id, review.card_review(candidate or review.empty_candidate(card_id),
+                                                                        review.load_decisions(self.paths.decisions))["rules"]),
         }
 
     def set_card_url(self, body: dict) -> dict:
@@ -776,7 +840,8 @@ class App:
             return {**result, "error": str(problem)}
         page_norm = extract.normalize(text)
         rows = extract.tier_rows(text)
-        result["rules"] = [{"rule": rule, "problem": extract.validate_rule(rule, page_norm, rows)} for rule in proposals]
+        # The model leaves out a rule's empty fields; the checks read them filled in, as extraction does.
+        result["rules"] = [{"rule": rule, "problem": extract.validate_rule(extract.with_defaults(rule), page_norm, rows)} for rule in proposals]
         result["cardConditions"] = [
             {"text": c, "problem": extract.check_condition(c, page_norm)} for c in card_conditions
         ]
@@ -793,6 +858,8 @@ class App:
                 raise Problem("No card has a rotating bonus yet: extract rules first.")
             chosen = fetch.select(cards, rotating, "", None)
             return chosen, f"{len(chosen)} card(s) with a rotating bonus"
+        if kind == "opencard":
+            return [{"id": "opencard"}], "every card on opencardai.com, for comparison"
         if kind == "images":
             chosen = fetch.select(cards, [], "", None, state, cache=self.paths.cache, images=True)
             return chosen, "cards fetched before their card images were noted"
@@ -841,6 +908,7 @@ class App:
             "refresh": ("Refresh rotating cards", ("rotating",), self._run_refresh),
             "images": ("Note card images", ("missing",), self._run_images),
             "colors": ("Read card colors", ("ids", "missing", "all"), self._run_colors),
+            "opencard": ("Fetch OpenCard's rates", ("all",), self._run_opencard),
         }
         kind = body.get("kind")
         if kind not in kinds:
@@ -879,6 +947,14 @@ class App:
         def work() -> None:
             self._extract_rules(job, chosen, force)
             self._colors_after(job, chosen)
+        self._guarded(job, work)
+
+    def _run_opencard(self, job: Job, chosen: list[dict], force: bool) -> None:
+        def work() -> None:
+            done = opencard.fetch_all(force=force, cache=self.paths.opencard, get=self.http_get,
+                                      throttle=fetch.Throttle(self.throttle_delay), stopped=job.stop.is_set, started=job.next_stage,
+                                      done_one=lambda card_id, status, detail: job.card_done(card_id, status, detail, "error" if status == "failed" else "info"))
+            job.log(f"{done['fetched']} fetched, {done['kept']} kept from the last day, {len(done['failed'])} failed. {opencard.ATTRIBUTION}.")
         self._guarded(job, work)
 
     def _run_images(self, job: Job, chosen: list[dict], force: bool) -> None:
@@ -1080,6 +1156,8 @@ class App:
     def _bench_folder(self, run_id: str) -> Path:
         if run_id == SAVED_RUN:
             return self.paths.candidates
+        if run_id == OPENCARD_RUN:
+            return self._opencard_folder()
         folder = self.paths.bench_runs / run_id
         if not re.fullmatch(r"[\w-]+", run_id) or not (folder / "run.json").exists():
             raise Problem(f"No benchmark run {run_id!r}", 404)
@@ -1121,6 +1199,12 @@ class App:
                                if c and c.get("model") and c.get("status") != "manual"})  # one typed in by hand, from before the model read every card
         runs = [{"id": SAVED_RUN, "label": "Saved results", "note": "what the Cards tab and the review use", "state": "done",
                  "model": ", ".join(saved_models) or None, "score": bench_score.score(self.paths.candidates, expected)}]
+        records, _ = self.opencard()
+        if records:
+            fetched = fetch.read_json(self.paths.opencard / opencard.INDEX.name, {}).get("fetchedAt")
+            runs.append({"id": OPENCARD_RUN, "label": "OpenCard", "reference": True, "state": "done", "model": "opencardai.com", "startedAt": fetched,
+                         "note": f"its rates, for comparison · {opencard.ATTRIBUTION}",
+                         "score": bench_score.score(self._opencard_folder(), expected)})
         metas = [meta for meta in (self._run_meta(f) for f in self.paths.bench_runs.glob("*")) if meta] if self.paths.bench_runs.exists() else []
         for meta in sorted(metas, key=lambda m: m.get("startedAt", ""), reverse=True):
             runs.append({**meta, "score": bench_score.score(self.paths.bench_runs / meta["id"], expected)})
@@ -1134,7 +1218,9 @@ class App:
         folder = self._bench_folder(run_id)
         candidate = fetch.read_json(folder / f"{card_id}.json", None)
         card = next((c for c in self.cards() if c["id"] == card_id), {"id": card_id, "name": card_id, "issuer": ""})
-        result = {"card": card, "run": self._run_meta(folder) if run_id != SAVED_RUN else {"id": SAVED_RUN, "label": "Saved results"},
+        run = ({"id": SAVED_RUN, "label": "Saved results"} if run_id == SAVED_RUN
+               else {"id": OPENCARD_RUN, "label": "OpenCard", "reference": True} if run_id == OPENCARD_RUN else self._run_meta(folder))
+        result = {"card": card, "run": run,
                   "candidate": None, "expected": [{"rule": want, "found": False} for want in expected[card_id]], "rules": []}
         if candidate:
             result.update(bench_score.compare(expected[card_id], candidate))
@@ -1211,6 +1297,8 @@ class App:
     def delete_bench_run(self, run_id: str) -> dict:
         if run_id == SAVED_RUN:
             raise Problem("The saved results are the review's: they can't be deleted here")
+        if run_id == OPENCARD_RUN:
+            raise Problem("OpenCard's rates aren't a run: fetch them again to change them")
         folder = self._bench_folder(run_id)
         if self.job and self.job.state == "running" and self._bench_run == run_id:
             raise Problem("That run is still going: stop it first.", 409)

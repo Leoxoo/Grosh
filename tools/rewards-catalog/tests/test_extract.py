@@ -160,7 +160,7 @@ class ValidateRuleTests(unittest.TestCase):
         self.assertIn("doesn't mention", validate_rule(rule(categories=["pet-stores"], quote="Earn 3% at gas stations."), None))
         extract.load_extra_categories(path)  # a restart reads what was saved
         self.assertIn("pet-stores", extract.CATEGORIES)
-        self.assertIn("pet-stores", extract.build_messages({"name": "A", "rewardKind": "cashback", "issuer": "I", "sourceUrl": "u"}, "x")[-1]["content"])
+        self.assertIn("pet-stores", extract.build_messages({"name": "A", "rewardKind": "cashback", "issuer": "I", "sourceUrl": "u"}, "x")[0]["content"])
 
     def test_a_category_that_cannot_be_used_is_refused_with_why(self):
         import tempfile
@@ -564,10 +564,10 @@ class WhatCountsAsWhatTests(unittest.TestCase):
             "3% Cash Back on gas at U.S. Gas Stations", "3% cash back on gas at U.S. gas stations on up to $6,000 per year.",
         ])
 
-    def test_follow_ups_ask_the_full_sentences_first_and_skip_what_they_covered(self):
+    def test_follow_ups_are_asked_together_longest_first_and_a_heading_doesnt_drop_a_cap(self):
         # Blue Cash Everyday: the model returned nothing for the chunk, and each heading sits above the sentence
-        # that states its cap. Asked in page order, the six follow-ups went to the 3% headings and sentences, a
-        # heading gave an uncapped gas rule, and the 1% base rate was never asked about.
+        # that states its cap. The sentences no rule covers are asked about in one call, the longest first, and the
+        # gas heading's uncapped reading of the capped gas rate is dropped.
         stated = [
             ("3% Cash Back at U.S. Supermarkets", None),
             ("Card Members can earn 3% cash back on eligible purchases at U.S. supermarkets, on up to $6,000 per year in purchases (then 1%).", "groceries"),
@@ -589,18 +589,25 @@ class WhatCountsAsWhatTests(unittest.TestCase):
         asked = []
 
         def complete(messages):
-            alone = next((line for line, _ in stated if '"""\n' + line + '\n"""' in messages[-1]["content"]), None)
-            asked.append(alone)
-            return json.dumps({"cardConditions": [], "rules": [rules[alone]] if alone in rules else []})
+            text = messages[-1]["content"].split('"""\n')[-1].rsplit('\n"""', 1)[0]
+            asked.append(text.splitlines())
+            if text == extract.model_text(page):
+                return json.dumps({"rules": []})  # the chunk
+            return json.dumps({"rules": [rules[line] for line in text.splitlines() if line in rules]})
 
         result = extract_card(BLUE_CASH_CARD, page, "h", complete, "m")
         self.assertEqual(
             sorted((r["categories"][0], r["rate"], r["capAmount"]) for r in result["rules"]),
             [("everything-else", 1, None), ("gas", 3, 6000), ("groceries", 3, 6000), ("online-shopping", 3, 6000)],
         )
-        self.assertEqual(result["followUps"], 4)  # the four sentences; the headings were covered by then
-        self.assertNotIn("3% Cash Back on gas at U.S. Gas Stations", asked)
+        self.assertEqual(len(asked), 2)  # the chunk, then every follow-up in one call
+        self.assertEqual(asked[1], sorted(asked[1], key=len, reverse=True))
+        self.assertEqual(result["followUps"], len(asked[1]))
         self.assertEqual(result["warnings"], [])
+
+    def test_a_follow_up_sentence_inside_a_longer_one_is_not_asked_again(self):
+        longer = "Earn 3% cash back on dining, on up to $6,000 per year."
+        self.assertEqual(extract.follow_up_sentences(["Earn 3% cash back on dining", longer], []), [longer])
 
     def test_a_part_the_model_returns_nothing_for_is_asked_again_in_smaller_pieces(self):
         # qwen answered Blue Cash Everyday's whole rates section (5,151 characters) with no rules in 3 seconds, and
@@ -624,6 +631,26 @@ class WhatCountsAsWhatTests(unittest.TestCase):
         self.assertGreater(sizes[0], extract.RETRY_CHUNK_CHARS)
         self.assertTrue(all(size <= extract.RETRY_CHUNK_CHARS for size in sizes[1:]))
         self.assertEqual((result["status"], result["warnings"]), ("ok", []))
+
+    def test_a_piece_with_no_rate_of_this_cards_left_to_find_is_not_asked(self):
+        # A long part with no rules is asked again only in the pieces that state a rate of this card's that no rule covers
+        # yet: a restatement of a rate already found adds nothing (nor does another card's rate).
+        base = "Earn 1% cash back on all other purchases."
+        terms = [f"Excludes purchases of type {n} and anything like them." for n in range(40)]
+        page = "\n".join(["Blue Cash Everyday", base, *terms, base])
+        asked = []
+
+        def complete(messages):
+            part = messages[-1]["content"].split('"""\n', 1)[1].rsplit('\n"""', 1)[0]
+            asked.append(part)
+            if len(part) > extract.RETRY_CHUNK_CHARS:
+                return json.dumps({"rules": []})
+            return json.dumps({"rules": [rule(categories=["everything-else"], rate=1, quote=base)] if base in part else []})
+
+        result = extract_card(BLUE_CASH_CARD, page, "h", complete, "m", follow_up=False)
+        self.assertEqual([r["rate"] for r in result["rules"]], [1])
+        self.assertEqual(len(extract.chunk_lines(asked[0], extract.RETRY_CHUNK_CHARS)), 2)  # two pieces, both with the base rate
+        self.assertEqual(len(asked), 2)  # the part, then only its first piece: the second's rate is covered by then
 
     def test_a_short_part_with_no_rules_is_not_asked_again(self):
         model = FakeModel([])
@@ -1004,21 +1031,21 @@ class ExtractCardTests(unittest.TestCase):
     def test_the_prompt_names_the_card_and_carries_the_page(self):
         model = FakeModel([])
         self.run_card(model)
-        user = model.asked[0][1]["content"]
+        system, user = model.asked[0][0]["content"], model.asked[0][1]["content"]
         self.assertIn('"Savor Rewards"', user)
         self.assertIn("Earn 5% cash back on hotels", user)
         for word in ("choose", "top-spend", "paysWith", "merchants", "validFrom", "cardConditions", "preferred-rewards-tier", "tier:"):
-            self.assertIn(word, user)
+            self.assertIn(word, system)
 
-    def test_everything_that_is_the_same_for_every_card_comes_first_so_servers_can_cache_it(self):
-        import os
+    def test_everything_that_is_the_same_for_every_card_is_the_system_message_so_servers_can_cache_it(self):
+        # LM Studio keeps its cache at message ends: instructions in the user message beside the card were read again
+        # on every call.
         a = extract.build_messages(CARD, "Earn 3% on dining.")
         b = extract.build_messages({**CARD, "name": "Another Card", "issuer": "Other Bank", "rewardKind": "points"}, "Earn 2X on gas.")
-        self.assertEqual(a[0], b[0])  # the system message
-        shared = os.path.commonprefix([a[1]["content"], b[1]["content"]])
-        self.assertGreater(len(shared), 3000)  # all the rules
-        self.assertNotIn("Savor", shared)
-        self.assertLess(len(a[1]["content"]) - len(shared), 400)  # only the card line and the page text differ
+        self.assertEqual(a[0], b[0])
+        self.assertGreater(len(a[0]["content"]), 3000)  # all the rules
+        self.assertNotIn("Savor", a[0]["content"])
+        self.assertLess(len(a[1]["content"]), 200)  # only the card line and the page text
         self.assertTrue(a[1]["content"].index('"Savor Rewards"') < a[1]["content"].index("Earn 3% on dining."))
 
     def test_the_same_rule_from_several_chunks_is_kept_once(self):
@@ -1517,11 +1544,21 @@ class LMStudioTests(unittest.TestCase):
         self.assertEqual(body["response_format"]["type"], "json_schema")
         self.assertEqual(calls[0].full_url, "http://lm.test/v1/chat/completions")
 
-    def test_the_schema_asks_for_every_field_the_validator_reads(self):
+    def test_the_schema_offers_every_field_the_validator_reads_and_fills_the_ones_left_out(self):
         fields = set(extract.RULE_SCHEMA["properties"])
-        self.assertEqual(fields, set(extract.RULE_SCHEMA["required"]))
         self.assertEqual(fields, set(rule()))
         self.assertNotIn("needs", fields)  # derived from the rule, never taken from the model
+        # A field the schema doesn't require has a default, or (the unit) is read from the quote.
+        self.assertEqual(fields - set(extract.RULE_SCHEMA["required"]) - {"unit"}, set(extract.RULE_DEFAULTS))
+
+    def test_a_rule_that_leaves_out_its_empty_fields_is_read_whole(self):
+        short = {"categories": ["dining"], "selection": "fixed", "rate": 3, "quote": "Earn 3% cash back on dining."}
+        filled = extract.with_defaults(short)
+        self.assertEqual(set(filled), set(rule()))
+        self.assertEqual((filled["unit"], filled["picks"], filled["requires"], filled["conditions"]), ("percent", None, [], []))
+        self.assertEqual(extract.with_defaults({**short, "quote": "Earn 3X points on dining."})["unit"], "per-dollar")
+        self.assertEqual(extract.with_defaults({**short, "unit": "per-dollar"})["unit"], "per-dollar")  # the model's, when given
+        self.assertIsNone(extract.validate_rule(filled, extract.normalize(short["quote"])))
 
     def test_a_refused_request_carries_lm_studios_explanation(self):
         import urllib.error

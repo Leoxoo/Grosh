@@ -60,7 +60,7 @@ class AppCase(unittest.TestCase):
                               decisions=root / "review-decisions.json", options=root / "card-options.json",
                               catalog=root / "rewards-catalog.json", url_overrides=root / "url-overrides.json",
                               extra_categories=root / "extra-categories.json", bank_colors=root / "bank-colors.json",
-                              expected=root / "expected.json")
+                              expected=root / "expected.json", opencard_ids=root / "opencard-ids.json")
         self.cards = [card("bank-a", "Savor Rewards"), card("bank-b", "Other Card"), card("zed-c", "Zed Card", "Zed")]
         self.paths.seed.write_text(json.dumps({"cards": self.cards}))
         self.state: dict = {}
@@ -1250,3 +1250,64 @@ class BenchTests(AppCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class OpenCardTests(AppCase):
+    """OpenCard's rates beside ours: in the catalog, the card's view and the benchmark."""
+
+    RECORD = {"card_id": "their-savor", "name": "Bank Savor Rewards Card", "issuer": "Bank", "url": "https://opencardai.com/en/cards/their-savor",
+              "last_verified": "2026-11-23", "earning_rates": [{"category": "Dining", "rate": 3, "notes": None},
+                                                               {"category": "Other", "rate": 1, "notes": "All other purchases"}]}
+
+    def setUp(self) -> None:
+        super().setUp()
+        folder = self.paths.opencard
+        folder.mkdir(parents=True)
+        (folder / "their-savor.json").write_text(json.dumps(self.RECORD))
+        (folder / "index.json").write_text(json.dumps({"fetchedAt": "2026-12-07T10:00:00", "ids": ["their-savor"]}))
+        self.paths.expected.write_text(json.dumps({"bank-a": [{"categories": ["dining"], "selection": "fixed", "rate": 3},
+                                                              {"categories": ["everything-else"], "selection": "fixed", "rate": 1}]}))
+        self.give_page("bank-a")
+        self.app.save_settings({"model": "good-model"})
+        self.app.start_job({"kind": "extract", "which": "all"})
+        self.assertEqual(self.wait()["state"], "done")  # the model's one rule: 3% on dining
+
+    def test_the_catalog_and_the_card_say_where_opencard_differs(self):
+        overview = self.app.overview()
+        row = next(c for c in overview["cards"] if c["id"] == "bank-a")
+        self.assertEqual(row["opencard"], {"differs": 1, "rates": 2})  # we have no base rate
+        self.assertEqual((overview["summary"]["opencardDiffers"], overview["opencard"]["matched"]), (1, 1))
+        self.assertIsNone(next(c for c in overview["cards"] if c["id"] == "bank-b")["opencard"])
+        beside = self.app.card_detail("bank-a")["opencard"]
+        self.assertEqual([(r["category"], r["agrees"]) for r in beside["rows"]], [("Dining", True), ("Other", False)])
+        self.assertEqual((beside["url"], beside["onlyOurs"]), (self.RECORD["url"], []))
+
+    def test_a_rule_a_person_rejected_isnt_ours(self):
+        key = self.app.card_detail("bank-a")["review"]["rules"][0]["key"]
+        self.app.decide({"cardId": "bank-a", "key": key, "decision": "reject"})
+        self.assertEqual(self.app.overview()["cards"][0]["opencard"]["differs"], 2)
+
+    def test_the_benchmark_scores_it_as_a_reference_that_cant_be_deleted(self):
+        runs = self.app.bench_overview()["runs"]
+        reference = next(r for r in runs if r["id"] == ui.OPENCARD_RUN)
+        self.assertTrue(reference["reference"])
+        self.assertEqual((reference["score"]["totals"]["found"], reference["score"]["totals"]["expected"]), (2, 2))
+        detail = self.app.bench_card(ui.OPENCARD_RUN, "bank-a")
+        self.assertEqual([r["right"] for r in detail["rules"]], [True, True])
+        self.assertEqual(self.app.handle("POST", f"/api/bench/{ui.OPENCARD_RUN}/delete", {}, {})[0], 400)
+
+    def test_a_pair_set_by_hand(self):
+        self.paths.opencard_ids.write_text(json.dumps({"bank-a": None, "bank-b": "their-savor"}))
+        overview = self.app.overview()
+        self.assertEqual([c["id"] for c in overview["cards"] if c["opencard"] is not None], [])  # bank-b has no rules yet
+        self.assertIsNone(self.app.card_detail("bank-a")["opencard"])
+        self.assertEqual(self.app.card_detail("bank-b")["opencard"]["id"], "their-savor")
+
+    def test_a_job_fetches_their_records(self):
+        answers = {"https://opencardai.com/robots.txt": "User-agent: *\nAllow: /\n",
+                   "https://opencardai.com/sitemap.xml": "<loc>https://opencardai.com/en/cards/their-savor</loc>",
+                   "https://opencardai.com/api/public/cards/their-savor": json.dumps({"card": {**self.RECORD, "name": "Renamed"}})}
+        self.app.http_get = lambda url, headers: fetch.Response(200, {}, answers[url].encode(), url)
+        self.app.start_job({"kind": "opencard", "which": "all", "force": True})
+        job = self.wait()
+        self.assertEqual((job["state"], job["counts"]), ("done", {"fetched": 1}))
+        self.assertEqual(json.loads((self.paths.opencard / "their-savor.json").read_text())["name"], "Renamed")

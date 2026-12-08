@@ -148,6 +148,9 @@
   .settings { display: grid; gap: 16px; max-width: 880px; width: 100%; margin: 0 auto; }
   .fields-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px 16px; }
   .fields-grid .wide { grid-column: 1 / -1; }
+  .fields-grid .speed-note { margin: -6px 0 0; }
+  label.inline { display: flex; align-items: center; gap: 6px; margin: 0; }
+  label.inline select { width: auto; max-width: 360px; }
   .fields-grid.two { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
   .check-line { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: var(--fg); font-weight: 400; }
   .check-line input { margin-top: 3px; }
@@ -286,6 +289,8 @@
           <button data-job="fetch:all" type="button">Every page<small>Fetches all of them again</small></button>
           <hr>
           <button data-job="images:missing" type="button">Note card images<small>Reads in full the pages fetched before their images were noted; their rules stay as they are</small></button>
+          <hr>
+          <button data-job="opencard:all" type="button">OpenCard's rates<small>Reads every card's earning rates from opencardai.com, to compare with ours: about 4 minutes, and records read in the last day are kept</small></button>
         </div>
       </details>
       <div class="split">
@@ -336,6 +341,7 @@
         <option value="norules">Fetched, no rules</option>
         <option value="review">Rules waiting for review</option>
         <option value="colors">Colors waiting for review</option>
+        <option value="opencard">Rates OpenCard lists differently</option>
       </select>
       <button id="tickShown" type="button" class="ghost">Tick shown</button>
       <span class="small muted count" id="shownCount"></span>
@@ -356,6 +362,7 @@
       <label style="flex: 1 1 220px">Start from<select id="benchSource"></select></label>
       <label style="flex: 2 1 260px">Model
         <input type="text" id="benchModel" list="models" spellcheck="false" autocomplete="off"></label>
+      <label style="flex: 1 1 140px">Speed<select id="benchSpeed"><option value="fast">Fast</option><option value="careful">Careful</option><option value="" disabled>Custom</option></select></label>
       <label style="flex: 2 1 240px">Name this run
         <input type="text" id="benchLabel" maxlength="80" autocomplete="off" placeholder="optional: what you changed"></label>
       <button id="benchAll" class="primary" type="button">Run every card</button>
@@ -399,12 +406,13 @@
     <div class="panel-head">
       <h2 id="bycard-h">By card</h2>
       <div class="row">
+        <label class="inline small">Compare with <select id="benchCompare" aria-label="Run to compare with the latest"></select></label>
         <span class="small muted" id="benchTickCount"></span>
         <button id="benchTickAll" type="button" class="ghost">Tick all</button>
         <button id="benchUntick" type="button" class="ghost">Untick all</button>
       </div>
     </div>
-    <p class="lede">Each column is a run, newest first after the saved results. Click a cell to compare its rules with the expected ones, and to edit those.</p>
+    <p class="lede">The saved results, OpenCard, the latest run and the run picked in <b>Compare with</b>, side by side. Click a cell to compare its rules with the expected ones, and to edit those.</p>
     <div class="tablewrap">
       <table>
         <thead id="benchHead"></thead>
@@ -439,6 +447,8 @@
       <h2 id="ask-h">How the model is asked</h2>
       <p class="lede">The defaults suit LM Studio. Point at the <span class="tip-sample">i</span> beside a setting to see what it does.</p>
       <div class="fields-grid">
+        <label>Speed<select id="speed"><option value="fast">Fast</option><option value="careful">Careful</option><option value="" disabled>Custom</option></select></label>
+        <p class="note wide speed-note" id="speedNote"></p>
         <label>Reasoning<select id="reasoning"><option value="">Model's default</option><option value="none">Off</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
         <label>Temperature<input type="number" id="temperature" min="0" max="2" step="0.1" placeholder="model's own"></label>
         <label>Follow-ups
@@ -570,6 +580,39 @@ $("deleteProfile").onclick = async () => {
   try { await applyProfile(await api("POST", "/api/profiles", { action: "delete", name })); } catch (e) { showResult($("testResult"), false, e.message); }
 };
 
+// ---------- speed ----------
+// What the benchmark measured (PIPELINE.md, "Measured on the benchmark"). A speed sets only how the model is asked,
+// never the server or the model, and isn't saved itself: it's read back from the fields, and any other mix is Custom.
+const SPEEDS = {
+  fast: { values: { reasoning: "none", followUps: true, chunkChars: 12000, maxTokens: 8000, temperature: 0 },
+    note: "Reasoning off. On the benchmark with qwen4-35b: about 24 seconds a card, and 78% of the expected rules found." },
+  careful: { values: { reasoning: "low", followUps: true, chunkChars: 12000, maxTokens: 8000, temperature: 0 },
+    note: "Low reasoning. On the benchmark with qwen4-35b: about 80 to 100 seconds a card, and 85 to 87% of the expected rules found." },
+};
+const CUSTOM_NOTE = "Custom: the fields below don't match Fast or Careful. Pick one to set them.";
+// fields: the five ids that a speed sets, in SPEEDS' key order.
+function speedOf(read) {
+  return Object.keys(SPEEDS).find((id) => Object.entries(SPEEDS[id].values).every(([k, v]) => read(k) === v)) || "";
+}
+function speedControl(select, note, ids, after) {
+  const field = (k) => $(ids[k]);
+  const read = (k) => { const v = field(k).value; return k === "followUps" ? v === "true" : k === "reasoning" ? v : v === "" ? null : Number(v); };
+  const sync = () => { select.value = speedOf(read); if (note) note.textContent = select.value ? SPEEDS[select.value].note : CUSTOM_NOTE; };
+  select.addEventListener("change", () => {
+    const preset = SPEEDS[select.value]; if (!preset) return;
+    for (const [k, v] of Object.entries(preset.values)) field(k).value = String(v);
+    sync(); if (after) after();
+  });
+  for (const id of Object.values(ids)) $(id).addEventListener("input", sync);
+  return sync;
+}
+const syncSpeed = speedControl($("speed"), $("speedNote"),
+  { reasoning: "reasoning", followUps: "followUps", chunkChars: "chunkChars", maxTokens: "maxTokens", temperature: "temperature" },
+  () => { $("dirty").hidden = false; });
+const syncBenchSpeed = speedControl($("benchSpeed"), null,
+  { reasoning: "benchReasoning", followUps: "benchFollowUps", chunkChars: "benchChunk", maxTokens: "benchMaxTokens", temperature: "benchTemperature" },
+  () => renderBenchSummary());
+
 // ---------- model panel ----------
 function fillSettings(s) {
   $("browser").checked = !!s.browser;
@@ -578,6 +621,7 @@ function fillSettings(s) {
   $("temperature").value = s.temperature ?? "";
   $("apiKey").value = ""; $("apiKey").placeholder = s.apiKeySet ? "saved: type to replace" : "none";
   $("clearKey").hidden = !s.apiKeySet;
+  syncSpeed();
   $("dirty").hidden = true;
 }
 // A change in Settings shows "Unsaved changes" until it's saved. A job saves them too, before it starts.
@@ -686,7 +730,9 @@ function renderTiles() {
     tile("pending", s.pending, "need extracting", "warn"),
     tile("failed", s.failed, "failed to extract", "bad"),
     tile("review", s.waiting, s.waiting === 1 ? "rule to review" : "rules to review", "info"),
-    tile("colors", s.colorsWaiting, s.colorsWaiting === 1 ? "color to review" : "colors to review", "info"));
+    tile("colors", s.colorsWaiting, s.colorsWaiting === 1 ? "color to review" : "colors to review", "info"),
+    state.overview.opencard ? tile("opencard", s.opencardDiffers, s.opencardDiffers === 1 ? "card OpenCard reads differently" : "cards OpenCard reads differently", "warn",
+      `of ${state.overview.opencard.matched} it lists`) : null);
 }
 // The ticked cards' bar, over the table, and the count beside the filters.
 function renderTicked() {
@@ -710,6 +756,7 @@ function visibleCards() {
       case "norules": return c.fetch.hasPage && ex && ex.rules === 0;
       case "review": return c.review && c.review.waiting > 0;
       case "colors": return c.color.waiting;
+      case "opencard": return c.opencard && c.opencard.differs > 0;
       default: return true;
     }
   });
@@ -740,6 +787,8 @@ function renderRows() {
         c.pending ? chip("needs extracting with the chosen model", "warn") : null,
         c.review ? (c.review.waiting ? chip(`${c.review.waiting} to review`, "info") : chip(`reviewed: ${c.review.accept} accepted`, "ok")) : null,
         ex.warnings && ex.warnings.length ? chip(`check: ${ex.warnings.length} thing${ex.warnings.length === 1 ? "" : "s"} to look at`, "warn") : null,
+        c.opencard ? (c.opencard.differs ? chip(`OpenCard: ${c.opencard.differs} rate${c.opencard.differs === 1 ? "" : "s"} differ`, "warn")
+          : h("span", { class: "small muted", text: "OpenCard lists the same rates" })) : null,
         ex.errors.length ? h("span", { class: "small", style: "color: var(--bad)", text: ex.errors[0].slice(0, 140) }) : null)
         : h("div", { class: "stack" }, h("span", { class: "muted", text: "not extracted" }), c.pending ? chip("needs extracting", "warn") : null)),
       h("td", {}, (ex ? ex.needs : []).map((n) => [chip(NEEDS[n] || n, "info"), " "])));
@@ -1199,6 +1248,26 @@ function rejectedList(cardId, d) {
     })];
 }
 
+// OpenCard's rates for the card beside ours: a second opinion from opencardai.com (opencard.py), never published.
+function openCardBox(c, oc, extracted) {
+  const fetched = state.overview && state.overview.opencard;
+  if (!oc) return fetched ? [h("h3", { text: "OpenCard" }), h("p", { class: "small muted", text: "OpenCard has no card that matches this one. inputs/opencard-ids.json pairs a card by hand." })] : null;
+  const unit = c.rewardKind === "cashback" ? "%" : "×";
+  return [
+    h("h3", {}, "OpenCard ", !extracted ? null : oc.differs ? chip(`${oc.differs} differ`, "warn") : chip("same rates", "ok")),
+    h("p", { class: "small muted", style: "margin-top: 0" }, "What ",
+      h("a", { href: oc.url, target: "_blank", rel: "noopener", text: oc.name }),
+      ` lists${oc.lastVerified ? ", checked by OpenCard on " + oc.lastVerified : ""}. ` +
+      (extracted ? "Only the rate and its category are compared: OpenCard gives no caps or conditions to check." : "Nothing of ours to compare yet: extract this card first.")),
+    h("table", { class: "small" }, h("tbody", {}, oc.rows.map((r) => h("tr", {},
+      h("td", { class: "mono", text: `${r.rate}${unit}` }),
+      h("td", {}, h("div", { class: "stack" }, h("strong", { text: r.category }), r.notes ? h("span", { class: "muted", text: r.notes }) : null)),
+      h("td", {}, !extracted ? null : r.agrees ? chip("we have it", "ok") : chip("not in ours", "warn")))))),
+    extracted && oc.onlyOurs.length ? h("p", { class: "small" }, h("strong", { text: "Ours, not on OpenCard: " }), oc.onlyOurs.join("; ")) : null,
+    h("p", { class: "small muted", text: oc.attribution }),
+  ];
+}
+
 async function openCard(id, quiet) {
   state.open = id; renderRows();
   const drawer = $("drawer"); drawer.hidden = false;
@@ -1228,6 +1297,7 @@ async function openCard(id, quiet) {
     h("h3", { text: "In the app" }),
     rv && rv.rules.length ? appPreview(rv) : h("p", { class: "muted small", text: cand ? "No rules found on this page." : "Not extracted yet: fetch the page, then extract its rules." }),
     rv && rv.rules.length ? stackingBox(id, d, rv) : null,
+    openCardBox(c, d.opencard, !!cand),
     colorBox(id, d.color),
     rv && rv.cardConditions.length ? [h("h3", { text: "Applies to the whole card" }), h("ul", { class: "small" }, rv.cardConditions.map((t) => h("li", { text: t })))] : null,
     rv ? [
@@ -1311,7 +1381,17 @@ $("publish").onclick = async (e) => {
 };
 
 // ---------- benchmark ----------
-const BENCH_COLUMNS = 6; // the saved results and the newest runs shown side by side
+// The By card columns: the saved results, OpenCard, the latest run and the one picked in Compare with (the one before the
+// latest until another is picked; the pick is kept in this browser).
+function benchColumns(data) {
+  const fixed = data.runs.filter(fixedRow), runs = data.runs.filter((r) => !fixedRow(r));
+  const latest = runs[0], others = runs.slice(1);
+  let chosen = others.find((r) => r.id === localStorage.getItem("benchCompare")) || others[0];
+  fill($("benchCompare"), others.length ? others.map((r) => h("option", { value: r.id, text: `${runName(r)} · ${when(r)}` })) : h("option", { value: "", text: "no other run" }));
+  $("benchCompare").disabled = !others.length;
+  if (chosen) $("benchCompare").value = chosen.id;
+  return [...fixed, latest, chosen].filter(Boolean);
+}
 state.tab = "catalog"; state.bench = null; state.benchTicked = new Set(); state.benchDone = -1;
 
 function showTab(name) {
@@ -1344,13 +1424,14 @@ function fillBenchSettings() {
   $("benchModel").value = s.model; $("benchChunk").value = s.chunkChars; $("benchFollowUps").value = String(s.followUps);
   $("benchMaxTokens").value = s.maxTokens; $("benchResponseMode").value = s.responseMode;
   $("benchTemperature").value = s.temperature ?? ""; $("benchReasoning").value = s.reasoning || ""; $("benchExtra").value = s.extraBody; $("benchSuffix").value = s.promptSuffix;
-  renderBenchSummary();
+  syncBenchSpeed(); renderBenchSummary();
   $("benchServer").textContent = `Server: ${s.baseUrl}${s.apiKeySet ? " · with its saved key" : ""} · reply-limit field ${s.tokenField} · time limit ${s.timeoutSeconds}s, from ${benchSource().name ? "the profile" : "the current settings"}.`;
 }
 $("benchSource").onchange = fillBenchSettings;
 function renderBenchSummary() {
   const temp = $("benchTemperature").value.trim(), extra = $("benchExtra").value.trim(), suffix = $("benchSuffix").value.trim();
-  $("benchSummary").textContent = [`page text ${(+$("benchChunk").value).toLocaleString()}`, `follow-ups ${$("benchFollowUps").value === "true" ? "on" : "off"}`,
+  const speed = $("benchSpeed").value;
+  $("benchSummary").textContent = [speed ? $("benchSpeed").selectedOptions[0].text : "custom", `page text ${(+$("benchChunk").value).toLocaleString()}`, `follow-ups ${$("benchFollowUps").value === "true" ? "on" : "off"}`,
     `reply limit ${$("benchMaxTokens").value}`, temp === "" ? "model's temperature" : `temperature ${temp}`,
     $("benchReasoning").value ? `reasoning ${$("benchReasoning").value}` : "model's reasoning", extra || null, suffix ? `"${suffix}"` : null].filter(Boolean).join(" · ");
 }
@@ -1358,6 +1439,7 @@ $("benchMore").addEventListener("input", renderBenchSummary);
 
 function settingsText(run) {
   const s = run.settings;
+  if (run.reference) return "only rates and categories: OpenCard gives no caps or conditions";
   if (!s) return run.note || "";
   return [`page text ${(+s.chunkChars).toLocaleString()}`, `follow-ups ${s.followUps ? "on" : "off"}`, s.responseMode, `reply limit ${s.maxTokens}`,
     s.temperature === null ? "no temperature" : `temperature ${s.temperature}`, s.reasoning ? `reasoning ${s.reasoning}` : null, s.extraBody || null, s.promptSuffix ? `suffix "${s.promptSuffix}"` : null,
@@ -1367,6 +1449,7 @@ const pct = (x) => (x === null || x === undefined ? "–" : x.toFixed(2));
 const minutes = (s) => (s >= 60 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.round(s)}s`);
 const RUN_STATE = { running: "info", done: "ok", stopped: "warn", failed: "bad", interrupted: "warn" };
 const runName = (run) => run.id === "saved" ? "Saved results" : (run.label || run.model);
+const fixedRow = (run) => run.id === "saved" || run.reference; // the saved results and OpenCard: not runs, so no state, no delete
 const when = (run) => run.startedAt ? new Date(run.startedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 
 function renderBench() {
@@ -1377,15 +1460,15 @@ function renderBench() {
   $("benchAll").disabled = busy || !scored.length;
   $("benchTicked").disabled = busy || !state.benchTicked.size;
   $("benchTickCount").textContent = `${state.benchTicked.size} ticked`;
-  const last = data.runs.find((r) => r.id !== "saved" && r.state === "done" && r.score.totals.cards);
+  const last = data.runs.find((r) => !fixedRow(r) && r.state === "done" && r.score.totals.cards);
   if (last) $("benchAll").title = `The last finished run took ${minutes(last.score.totals.seconds)} for ${last.score.totals.cards} cards with ${last.model}.`;
 
   fill($("benchRuns"), data.runs.map((run) => {
     const t = run.score.totals;
     return h("tr", {},
       h("td", {}, h("div", { class: "stack" }, h("strong", { text: runName(run) }),
-        h("span", { class: "small muted", text: [when(run), `${t.cards} of ${data.cards.length} cards`, run.id === "saved" ? run.note : null].filter(Boolean).join(" · ") }),
-        run.id === "saved" ? null : chip(run.state, RUN_STATE[run.state] || ""),
+        h("span", { class: "small muted", text: [run.reference ? `fetched ${when(run)}` : when(run), `${t.cards} of ${data.cards.length} cards`, fixedRow(run) ? run.note : null].filter(Boolean).join(" · ") }),
+        fixedRow(run) ? null : chip(run.state, RUN_STATE[run.state] || ""),
         run.skipped && run.skipped.length ? h("span", { class: "small muted", text: `skipped (no saved page): ${run.skipped.join(", ")}` }) : null,
         run.error ? h("span", { class: "small", style: "color: var(--bad)", text: run.error }) : null)),
       h("td", {}, h("div", { class: "stack" }, h("span", { class: "mono", text: run.model || "–" }),
@@ -1395,15 +1478,15 @@ function renderBench() {
       h("td", { text: String(t.calls) }),
       h("td", { text: t.seconds ? minutes(t.seconds) : "–" }),
       h("td", { class: "small", text: t.promptTokens || t.replyTokens ? `${t.promptTokens.toLocaleString()} · ${t.replyTokens.toLocaleString()}` : "–" }),
-      h("td", {}, run.id === "saved" ? null : h("button", { type: "button", class: "danger", disabled: run.state === "running", text: "Delete", onclick: async () => {
+      h("td", {}, fixedRow(run) ? null : h("button", { type: "button", class: "danger", disabled: run.state === "running", text: "Delete", onclick: async () => {
         if (!confirm(`Delete the run "${runName(run)}" and its results?`)) return;
         try { await api("POST", `/api/bench/${encodeURIComponent(run.id)}/delete`, {}); await loadBench(); } catch (e) { alert(e.message); }
       } })));
   }));
 
-  const columns = data.runs.slice(0, BENCH_COLUMNS);
+  const columns = benchColumns(data);
   fill($("benchHead"), h("tr", {}, h("th", { class: "check" }), h("th", { text: "Card" }), h("th", { text: "Expected" }),
-    columns.map((run) => h("th", { title: settingsText(run) }, h("div", { class: "stack" }, h("span", { text: runName(run) }), h("span", { class: "small muted", text: run.id === "saved" ? "" : when(run) }))))));
+    columns.map((run) => h("th", { title: settingsText(run) }, h("div", { class: "stack" }, h("span", { text: runName(run) }), h("span", { class: "small muted", text: fixedRow(run) ? "" : when(run) }))))));
   fill($("benchRows"), data.cards.map((c) => {
     const box = h("input", { type: "checkbox", "aria-label": "Tick " + c.name, disabled: !c.hasPage,
       onchange: (e) => { e.target.checked ? state.benchTicked.add(c.id) : state.benchTicked.delete(c.id); renderBench(); } });
@@ -1684,6 +1767,7 @@ async function runBench(ids) {
 }
 $("benchAll").onclick = () => runBench([]);
 $("benchTicked").onclick = () => runBench([...state.benchTicked]);
+$("benchCompare").onchange = () => { localStorage.setItem("benchCompare", $("benchCompare").value); renderBench(); };
 $("benchTickAll").onclick = () => { state.bench.cards.filter((c) => c.hasPage).forEach((c) => state.benchTicked.add(c.id)); renderBench(); };
 $("benchUntick").onclick = () => { state.benchTicked.clear(); renderBench(); };
 
@@ -1694,7 +1778,9 @@ const TIPS = {
   model: "Pick one the server lists, or type its id. Results are kept per model, so choosing another makes every card need extracting again.",
   reasoning: "How much the model thinks before it answers, sent as reasoning_effort.\nOff is fastest. Higher can read tricky pages better, but takes longer and spends reply tokens.\nModel's default sends nothing. Not every model obeys it: some Qwen models need /no_think in \"Added to every prompt\" instead. Try the model to see what yours does.",
   temperature: "How much the model varies its answers. 0 gives the same answer every time, which suits reading rules.\nLeave it empty if the model accepts only its own default.",
-  followUps: "After reading the page in parts, ask again about each rate sentence no rule covers yet (up to 6 per card).\nFinds more rules, for more requests.",
+  followUps: "After reading the page in parts, ask once more about the rate sentences no rule covers yet (up to 12, in one request).\nFinds more rules, for one more request per card at most.",
+  speed: "Fast and Careful set reasoning, follow-ups, page text, reply limit and temperature to what was measured on the benchmark. The server, model, key and the rest stay as they are, so they work with any model.\nChange any of those five yourself and this reads Custom.",
+  benchSpeed: "Fast or Careful for this run only: sets the run's reasoning, follow-ups, page text, reply limit and temperature. The model stays as chosen.",
   chunkChars: "How much of a card's page goes into one request, in characters. A longer page is split into parts this size.\nSmaller parts are easier for a small model, but mean more requests.",
   maxTokens: "The most tokens the model may write in one reply, reasoning included.\nIf a reasoning model stops before its answer, raise this or turn Reasoning down.",
   timeoutSeconds: "How long to wait for one reply before giving up on it. A local model that is loading can take a minute.",
