@@ -156,12 +156,19 @@ nonisolated enum Strings {
         static let reports: LocalizedStringResource = "Reports"
         static let seeReports: LocalizedStringResource = "See reports"
         static let vsLastYear: LocalizedStringResource = "vs last year"
+        static let vsLastWeek: LocalizedStringResource = "vs last week"
         static let weekEnd: LocalizedStringResource = "week end"
         static let monthEnd: LocalizedStringResource = "month end"
         static let quarterEnd: LocalizedStringResource = "quarter end"
         static let yearEnd: LocalizedStringResource = "year end"
         static let average: LocalizedStringResource = "Average"
         static func expected(_ amount: String) -> LocalizedStringResource { "Expected \(amount)" }
+        static func overAverage(_ amount: String) -> LocalizedStringResource { "\(amount) over average" }
+        static func underAverage(_ amount: String) -> LocalizedStringResource { "\(amount) under average" }
+        static func overLastYear(_ amount: String) -> LocalizedStringResource { "\(amount) over last year" }
+        static func underLastYear(_ amount: String) -> LocalizedStringResource { "\(amount) under last year" }
+        static func overLastWeek(_ amount: String) -> LocalizedStringResource { "\(amount) over last week" }
+        static func underLastWeek(_ amount: String) -> LocalizedStringResource { "\(amount) under last week" }
         static func scheduledExpectedBy(_ end: String, _ amount: String) -> LocalizedStringResource { "Scheduled · Expected by \(end) \(amount)" }
     }
 
@@ -885,6 +892,7 @@ nonisolated enum Strings {
         static let cantCountIncome: LocalizedStringResource = "Can't Count Income"
         static let whatTheAverageIs: LocalizedStringResource = "What the Average is"
         static let comparedToLastYear: LocalizedStringResource = "Compared to last year"
+        static let comparedToLastWeek: LocalizedStringResource = "Compared to last week"
         static func comparedToWeekAverage(_ count: Int) -> LocalizedStringResource { "Compared to \(count)-Week Avg" }
         static func comparedToMonthAverage(_ count: Int) -> LocalizedStringResource { "Compared to \(count)-Month Avg" }
         static func comparedToQuarterAverage(_ count: Int) -> LocalizedStringResource { "Compared to \(count)-Quarter Avg" }
@@ -989,6 +997,21 @@ nonisolated enum Strings {
         static let glassBells: LocalizedStringResource = "Glass bells"
         static let bubblePops: LocalizedStringResource = "Bubble pops"
         static let budgetsMessage: LocalizedStringResource = "Set a spending limit for a category and see how much is left each month."
+    }
+
+    /// Settings → Month graph: its switches, and the made-up schedules of its preview.
+    enum MonthGraphSettings {
+        static let monthGraph: LocalizedStringResource = "Month graph"
+        static let shadeTheDifference: LocalizedStringResource = "Shade the difference"
+        static let differenceInThePopup: LocalizedStringResource = "Difference in the popup"
+        static let differenceStyle: LocalizedStringResource = "Difference style"
+        static let besideTheAverage: LocalizedStringResource = "Beside the average"
+        static let onItsOwnLine: LocalizedStringResource = "On its own line"
+        static let scheduledPaymentsLine: LocalizedStringResource = "Scheduled payments line"
+        static let previewFooter: LocalizedStringResource = "A made-up month. These settings apply to the Month graph on Home and to the comparison in Income and Spent details."
+        static let internet: LocalizedStringResource = "Internet"
+        static let gym: LocalizedStringResource = "Gym"
+        static let salary: LocalizedStringResource = "Salary"
     }
 
     /// Choosing and cropping a Card's image or a category's icon.

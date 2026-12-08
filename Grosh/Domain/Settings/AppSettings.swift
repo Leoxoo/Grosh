@@ -24,6 +24,23 @@ nonisolated enum AppSettings {
     /// which Home's Month graph and the Income and Spent details' comparison card share. Off at first.
     static let comparesWithLastYear = AppSetting(key: "home.monthGraph.comparesWithLastYear", defaultValue: false)
 
+    /// Settings → Month graph → Shade the difference: whether the Month graph draws its Difference shading. On at first.
+    static let showsDifferenceShading = AppSetting(key: "monthGraph.showsDifferenceShading", defaultValue: true)
+
+    /// Settings → Month graph → Difference in the popup: whether the Month graph's popup names the Difference on the
+    /// gray line's row. On at first.
+    static let showsDifferenceInPopup = AppSetting(key: "monthGraph.showsDifferenceInPopup", defaultValue: true)
+
+    /// Settings → Month graph → Difference style: where the popup names the Difference while it does. On the gray line's
+    /// row at first.
+    static let differencePlacement = AppSetting(
+        key: "monthGraph.differencePlacement", defaultValue: DifferencePlacement.onGrayLinesRow
+    )
+
+    /// Settings → Month graph → Scheduled payments line: whether the Month graph draws the dotted line of what is still
+    /// scheduled. On at first.
+    static let showsScheduledLine = AppSetting(key: "monthGraph.showsScheduledLine", defaultValue: true)
+
     /// Whether Home hides the Total behind dots: its eye button. Shown at first.
     static let isTotalHidden = AppSetting(key: "home.isTotalHidden", defaultValue: false)
 

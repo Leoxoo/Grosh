@@ -154,9 +154,17 @@ final class GroshUITests: XCTestCase {
             walk.expect(walk.element(containing: note), "the new Expense")
         }
         walk.step("Search → find a payee") {
+            // Cleared at once rather than a key at a time: each key searches the whole 16k store again, and on CI's
+            // slower simulator a note's worth of deletes queued up long enough to outlast the wait for the results.
             let field = app.searchFields.firstMatch
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: note.count) + "Sam")
-            walk.expect(walk.element(containing: "Dinner with Sam"), "a dinner with Sam")
+            let clear = field.buttons["Clear text"]
+            walk.expect(clear, "the search field's Clear button")
+            clear.tap()
+            field.typeText("Sam")
+            walk.expect(
+                walk.element(containing: "Dinner with Sam"), "a dinner with Sam", timeout: 30,
+                because: "Each letter of Sam searches the whole 16k store again."
+            )
         }
     }
 

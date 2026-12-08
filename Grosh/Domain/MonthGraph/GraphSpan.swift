@@ -57,4 +57,21 @@ struct GraphSpan: Equatable {
     func contains(_ day: CalendarDay) -> Bool {
         day >= first && day <= last
     }
+
+    /// The days named along the bottom of the graph, few enough to read: every day of a week and every seventh day of a
+    /// month from the 1st, by number; the first of each month of a quarter and of each quarter of a year, by month
+    /// (``labelsMonths``).
+    var labeledDays: [CalendarDay] {
+        switch length {
+        case .week: (1...dayCount).map(day)
+        case .month: stride(from: 1, through: dayCount, by: 7).map(day)
+        case .quarter: (0..<3).map { CalendarMonth(first).adding(months: $0).firstDay }
+        case .year: stride(from: 0, to: 12, by: 3).map { CalendarMonth(first).adding(months: $0).firstDay }
+        }
+    }
+
+    /// Whether ``labeledDays`` are named by their month, "Jul", rather than their number.
+    var labelsMonths: Bool {
+        length == .quarter || length == .year
+    }
 }

@@ -58,6 +58,7 @@ struct GroshApp: App {
                     }
                 }
                 .environment(\.today, today)
+                .monthGraphDisplayFromSettings()
                 // Midnight passing while the app is open.
                 .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
                     refreshToday()
