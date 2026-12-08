@@ -119,3 +119,19 @@ enum MonthGraphComparison {
         return start * dayCount + (dailyCents[wholeDays] - start) * remainder
     }
 }
+
+extension MonthGraphComparison {
+    /// The popup's row of its own for `difference`, the line less the gray line: how far over or under the gray line,
+    /// by its name, "$107.59 over average", "$10.50 under last year"; without cents rounded to whole units.
+    func differenceRow(_ difference: Money, showsCents: Bool, locale: Locale = .current) -> String {
+        let amount = Money(cents: abs(difference.cents), currencyCode: difference.currencyCode)
+            .formatted(showsCents: showsCents, locale: locale)
+        let isOver = difference.cents > 0
+        return switch self {
+        case .average:
+            String(localized: isOver ? Strings.Home.overAverage(amount) : Strings.Home.underAverage(amount))
+        case .lastYear:
+            String(localized: isOver ? Strings.Home.overLastYear(amount) : Strings.Home.underLastYear(amount))
+        }
+    }
+}

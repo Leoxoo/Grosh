@@ -21,13 +21,14 @@ extension View {
 struct MonthGraphSwitches: DynamicProperty {
     @AppStorage(AppSettings.showsDifferenceShading) var showsDifferenceShading
     @AppStorage(AppSettings.showsDifferenceInPopup) var showsDifferenceInPopup
+    @AppStorage(AppSettings.differencePlacement) var differencePlacement
     @AppStorage(AppSettings.showsScheduledLine) var showsScheduledLine
 
     /// What the switches have the Month graph draw.
     var display: MonthGraphDisplay {
         MonthGraphDisplay(
             showsDifferenceShading: showsDifferenceShading, showsDifferenceInPopup: showsDifferenceInPopup,
-            showsScheduledLine: showsScheduledLine
+            differencePlacement: differencePlacement, showsScheduledLine: showsScheduledLine
         )
     }
 }

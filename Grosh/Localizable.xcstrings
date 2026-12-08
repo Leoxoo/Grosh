@@ -1,6 +1,27 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ over average" : {
+      "comment" : "The Month graph popup's own row for the Difference: how far the line is over the Average. The argument is the amount."
+    },
+    "%@ under average" : {
+      "comment" : "The Month graph popup's own row for the Difference: how far the line is under the Average. The argument is the amount."
+    },
+    "%@ over last year" : {
+      "comment" : "The Month graph popup's own row for the Difference: how far the line is over last year's. The argument is the amount."
+    },
+    "%@ under last year" : {
+      "comment" : "The Month graph popup's own row for the Difference: how far the line is under last year's. The argument is the amount."
+    },
+    "Difference style" : {
+      "comment" : "Picker in Settings → Month graph: where the popup shows the Difference."
+    },
+    "Beside the average" : {
+      "comment" : "Option of Difference style in Settings → Month graph: after the gray line's total, on its row."
+    },
+    "On its own line" : {
+      "comment" : "Option of Difference style in Settings → Month graph: on a row of its own in the popup."
+    },
     "%lld categories you choose" : {
 
     },

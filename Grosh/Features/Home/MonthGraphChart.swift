@@ -30,8 +30,9 @@ struct MonthGraphChart: View {
                 .lineStyle(StrokeStyle(lineWidth: 1))
                 .annotation(position: .top, spacing: 0, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
                     MonthGraphPopup(
-                        popup: popup, currencyCode: graph.currencyCode, comparisonName: graph.comparison.name,
-                        showsScheduled: display.showsScheduledLine, showsDifference: display.showsDifferenceInPopup
+                        popup: popup, currencyCode: graph.currencyCode, comparison: graph.comparison,
+                        showsScheduled: display.showsScheduledLine,
+                        differencePlacement: display.showsDifferenceInPopup ? display.differencePlacement : nil
                     )
                     .proposingWidth(width)
                 }
@@ -151,19 +152,19 @@ struct MonthGraphChart: View {
 
 /// The popup over the marker: the selected day's date, the running total through it or, on a day still to come, the
 /// total expected by then and what is scheduled that day while the dotted line is drawn, and the gray line's total there
-/// under the legend's name for it, followed by the Difference, signed and tinted red where it is worse and green where
-/// it is better, while Settings → Month graph shows it and the lines don't meet. Where that row is too wide, the
-/// Difference drops its cents.
+/// under the legend's name for it, and the Difference, tinted red where it is worse and green where it is better, while
+/// Settings → Month graph shows it and the lines don't meet: signed after the gray line's total, or on a row of its own,
+/// "$107.59 over average", as Difference style has it. Where its row is too wide, the Difference drops its cents.
 private struct MonthGraphPopup: View {
     let popup: MonthGraph.Popup
     /// The currency the graph's totals are in, which what is scheduled counts in.
     let currencyCode: String
-    /// What the legend calls the gray line: "Average" or "Last year".
-    let comparisonName: String
+    /// What the gray line is, which the popup names it after as the legend does: "Average" or "Last year".
+    let comparison: MonthGraphComparison
     /// Whether the dotted line is drawn, and so whether the popup says what is expected and scheduled on a day to come.
     let showsScheduled: Bool
-    /// Whether the gray line's row ends with the Difference.
-    let showsDifference: Bool
+    /// Where the popup names the Difference, or `nil` while it doesn't.
+    let differencePlacement: DifferencePlacement?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -189,10 +190,16 @@ private struct MonthGraphPopup: View {
                         .lineLimit(1)
                 }
             }
-            if let comparison = popup.comparison {
+            if let total = popup.comparison {
                 ViewThatFits(in: .horizontal) {
-                    comparisonRow(comparison, showsCents: true)
-                    comparisonRow(comparison, showsCents: false)
+                    comparisonRow(total, showsCents: true)
+                    comparisonRow(total, showsCents: false)
+                }
+            }
+            if differencePlacement == .ownRow, let difference = popup.difference {
+                ViewThatFits(in: .horizontal) {
+                    differenceRow(difference, showsCents: true)
+                    differenceRow(difference, showsCents: false)
                 }
             }
         }
@@ -201,12 +208,13 @@ private struct MonthGraphPopup: View {
         .background(Color.secondary.opacity(0.12), in: .rect(cornerRadius: 8))
     }
 
-    /// The gray line's total under its name, then the Difference with or without its cents while it is shown.
-    private func comparisonRow(_ comparison: Money, showsCents: Bool) -> some View {
+    /// The gray line's total under its name, then the Difference, signed, with or without its cents while it goes on
+    /// this row.
+    private func comparisonRow(_ total: Money, showsCents: Bool) -> some View {
         HStack(spacing: 4) {
-            Text(Strings.Home.namedAmount(comparisonName, comparison.formatted()))
+            Text(Strings.Home.namedAmount(comparison.name, total.formatted()))
                 .foregroundStyle(.secondary)
-            if showsDifference, let difference = popup.difference {
+            if differencePlacement == .onGrayLinesRow, let difference = popup.difference {
                 Text(difference.amount.signedFormatted(showsCents: showsCents))
                     .fontWeight(.semibold)
                     .foregroundStyle(difference.verdict.color)
@@ -215,6 +223,15 @@ private struct MonthGraphPopup: View {
         .font(.caption)
         .monospacedDigit()
         .lineLimit(1)
+    }
+
+    /// The Difference on a row of its own, "$107.59 over average", with or without its cents.
+    private func differenceRow(_ difference: MonthGraph.Difference, showsCents: Bool) -> some View {
+        Text(comparison.differenceRow(difference.amount, showsCents: showsCents))
+            .font(.caption.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(difference.verdict.color)
+            .lineLimit(1)
     }
 }
 

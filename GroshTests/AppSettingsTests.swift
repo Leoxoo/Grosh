@@ -17,6 +17,7 @@ struct AppSettingsTests {
         #expect(AppSettings.showsDifferenceShading.key == "monthGraph.showsDifferenceShading")
         #expect(AppSettings.showsDifferenceInPopup.key == "monthGraph.showsDifferenceInPopup")
         #expect(AppSettings.showsScheduledLine.key == "monthGraph.showsScheduledLine")
+        #expect(AppSettings.differencePlacement.key == "monthGraph.differencePlacement")
     }
 
     /// Settings → Month graph's switches start on, for a new user and for one updating from a version without them.
@@ -30,11 +31,18 @@ struct AppSettingsTests {
         #expect(display.showsScheduledLine)
     }
 
+    /// The popup names the Difference on the gray line's row until the user picks a row of its own.
+    @Test func thePopupStartsWithTheDifferenceOnTheGrayLinesRow() {
+        #expect(AppSettings.differencePlacement.defaultValue == .onGrayLinesRow)
+        #expect(MonthGraphDisplay().differencePlacement == .onGrayLinesRow)
+    }
+
     /// A renamed raw value would read back as nothing, and the user's choice would start over at the default.
     @Test func aChosenChimeOrGroupingKeepsTheValueEarlierVersionsWrote() {
         #expect(SuccessCue.Chime.allCases.map(\.rawValue) == ["marimba", "glassbells", "bubblepops"])
         #expect(DebtsLoansGrouping.people.rawValue == "people")
         #expect(DebtsLoansGrouping.loanOrDebt.rawValue == "loanOrDebt")
+        #expect(DifferencePlacement.allCases.map(\.rawValue) == ["onGrayLinesRow", "ownRow"])
     }
 }
 

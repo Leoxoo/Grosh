@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Grosh
 
@@ -157,5 +158,24 @@ struct MonthGraphDifferenceTests {
         let popup = try store.graph(.spent).popup(on: today)
 
         #expect(popup.difference == nil)
+    }
+}
+
+/// The popup's row of its own for the Difference: how far over or under the gray line, by its name.
+@Suite(.namedInTheLog)
+@MainActor
+struct MonthGraphDifferenceRowTests {
+    private let unitedStates = Locale(identifier: "en_US")
+
+    @Test(arguments: [
+        (MonthGraphComparison.average, 10759, true, "$107.59 over average"),
+        (.average, -5420, true, "$54.20 under average"),
+        (.lastYear, 298405, true, "$2,984.05 over last year"),
+        (.lastYear, -1050, true, "$10.50 under last year"),
+        (.average, 10759, false, "$108 over average"),
+    ])
+    func namesHowFarOverOrUnder(comparison: MonthGraphComparison, cents: Int, showsCents: Bool, expected: String) {
+        let difference = Money(cents: cents, currencyCode: "USD")
+        #expect(comparison.differenceRow(difference, showsCents: showsCents, locale: unitedStates) == expected)
     }
 }

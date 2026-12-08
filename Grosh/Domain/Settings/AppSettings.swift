@@ -31,6 +31,12 @@ nonisolated enum AppSettings {
     /// gray line's row. On at first.
     static let showsDifferenceInPopup = AppSetting(key: "monthGraph.showsDifferenceInPopup", defaultValue: true)
 
+    /// Settings → Month graph → Difference style: where the popup names the Difference while it does. On the gray line's
+    /// row at first.
+    static let differencePlacement = AppSetting(
+        key: "monthGraph.differencePlacement", defaultValue: DifferencePlacement.onGrayLinesRow
+    )
+
     /// Settings → Month graph → Scheduled payments line: whether the Month graph draws the dotted line of what is still
     /// scheduled. On at first.
     static let showsScheduledLine = AppSetting(key: "monthGraph.showsScheduledLine", defaultValue: true)

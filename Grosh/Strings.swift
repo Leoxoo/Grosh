@@ -162,6 +162,10 @@ nonisolated enum Strings {
         static let yearEnd: LocalizedStringResource = "year end"
         static let average: LocalizedStringResource = "Average"
         static func expected(_ amount: String) -> LocalizedStringResource { "Expected \(amount)" }
+        static func overAverage(_ amount: String) -> LocalizedStringResource { "\(amount) over average" }
+        static func underAverage(_ amount: String) -> LocalizedStringResource { "\(amount) under average" }
+        static func overLastYear(_ amount: String) -> LocalizedStringResource { "\(amount) over last year" }
+        static func underLastYear(_ amount: String) -> LocalizedStringResource { "\(amount) under last year" }
         static func scheduledExpectedBy(_ end: String, _ amount: String) -> LocalizedStringResource { "Scheduled · Expected by \(end) \(amount)" }
     }
 
@@ -996,6 +1000,9 @@ nonisolated enum Strings {
         static let monthGraph: LocalizedStringResource = "Month graph"
         static let shadeTheDifference: LocalizedStringResource = "Shade the difference"
         static let differenceInThePopup: LocalizedStringResource = "Difference in the popup"
+        static let differenceStyle: LocalizedStringResource = "Difference style"
+        static let besideTheAverage: LocalizedStringResource = "Beside the average"
+        static let onItsOwnLine: LocalizedStringResource = "On its own line"
         static let scheduledPaymentsLine: LocalizedStringResource = "Scheduled payments line"
         static let previewFooter: LocalizedStringResource = "A made-up month. These settings apply to the Month graph on Home and to the comparison in Income and Spent details."
         static let internet: LocalizedStringResource = "Internet"

@@ -28,6 +28,13 @@ struct MonthGraphSettingsView: View {
             Section {
                 Toggle(Strings.MonthGraphSettings.shadeTheDifference, isOn: switches.$showsDifferenceShading)
                 Toggle(Strings.MonthGraphSettings.differenceInThePopup, isOn: switches.$showsDifferenceInPopup)
+                if switches.showsDifferenceInPopup {
+                    Picker(Strings.MonthGraphSettings.differenceStyle, selection: switches.$differencePlacement) {
+                        ForEach(DifferencePlacement.allCases, id: \.self) { placement in
+                            Text(placement.title).tag(placement)
+                        }
+                    }
+                }
                 Toggle(Strings.MonthGraphSettings.scheduledPaymentsLine, isOn: switches.$showsScheduledLine)
             }
         }
@@ -47,6 +54,16 @@ struct MonthGraphSettingsView: View {
     private struct SampleKey: Equatable {
         let month: CalendarMonth
         let currencyCode: String
+    }
+}
+
+extension DifferencePlacement {
+    /// The option's name in Settings → Month graph → Difference style.
+    var title: LocalizedStringResource {
+        switch self {
+        case .onGrayLinesRow: Strings.MonthGraphSettings.besideTheAverage
+        case .ownRow: Strings.MonthGraphSettings.onItsOwnLine
+        }
     }
 }
 
