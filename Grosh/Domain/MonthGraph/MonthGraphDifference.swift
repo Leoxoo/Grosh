@@ -1,6 +1,20 @@
 import Foundation
 
+/// Whether a Difference is better for a Month graph tab or worse: over the gray line is worse for Spent and better for
+/// Income, and under it is the reverse. The shading and the popup draw better green and worse red.
+nonisolated enum DifferenceVerdict: Equatable, Sendable {
+    case better
+    case worse
+}
+
 extension MonthGraph {
+    /// The Difference on a day, as the popup names it: the line's total less the gray line's, signed, and whether that
+    /// is better or worse for the tab. A day where the lines meet has none.
+    struct Difference: Equatable {
+        let amount: Money
+        let verdict: DifferenceVerdict
+    }
+
     /// A stretch of the Difference shading: where the tab's line stays on one side of its gray line, from where it
     /// leaves the gray line, or from the start of the period, to where it meets or crosses it again, or to its last
     /// point. The Difference is better all along a segment, or worse all along it.
@@ -32,7 +46,7 @@ extension MonthGraph {
         let points: [Point]
         /// Whether the Difference is better along the segment, which the shading draws green, or worse, which it draws
         /// red.
-        let isBetter: Bool
+        let verdict: DifferenceVerdict
     }
 
     /// The Difference shading, the earliest segment first: the stretches where the line is over or under the gray line,
@@ -41,7 +55,8 @@ extension MonthGraph {
     var differenceShading: [DifferenceSegment] {
         guard let comparisonLine else { return [] }
         var segments: [DifferenceSegment] = []
-        var open: (points: [DifferenceSegment.Point], isBetter: Bool)?
+        // The segment the line is drawing, until it meets or crosses the gray line.
+        var current: (points: [DifferenceSegment.Point], verdict: DifferenceVerdict)?
         var previous: DifferenceSegment.Point?
         // The gray line has a point at each of the line's positions, and goes on past today where the line stops.
         for (linePoint, comparisonPoint) in zip(line, comparisonLine) {
@@ -49,36 +64,36 @@ extension MonthGraph {
                 position: linePoint.position, lineCents: Double(linePoint.total.cents),
                 comparisonCents: Double(comparisonPoint.total.cents)
             )
-            let isBetter = side.isBetter(differenceCents: point.differenceCents)
+            let verdict = side.verdict(differenceCents: point.differenceCents)
             defer { previous = point }
-            if let current = open, let previous {
-                if isBetter == current.isBetter {
-                    open?.points.append(point)
-                } else if let isBetter {
+            if let drawing = current, let previous {
+                if verdict == drawing.verdict {
+                    current?.points.append(point)
+                } else if let verdict {
                     let crossing = previous.crossing(toward: point)
-                    segments.append(DifferenceSegment(points: current.points + [crossing], isBetter: current.isBetter))
-                    open = ([crossing, point], isBetter)
+                    segments.append(DifferenceSegment(points: drawing.points + [crossing], verdict: drawing.verdict))
+                    current = ([crossing, point], verdict)
                 } else {
-                    segments.append(DifferenceSegment(points: current.points + [point], isBetter: current.isBetter))
-                    open = nil
+                    segments.append(DifferenceSegment(points: drawing.points + [point], verdict: drawing.verdict))
+                    current = nil
                 }
-            } else if let isBetter {
+            } else if let verdict {
                 // The point before is on the gray line, where the segment leaves it.
-                open = ((previous.map { [$0] } ?? []) + [point], isBetter)
+                current = ((previous.map { [$0] } ?? []) + [point], verdict)
             }
         }
-        if let open, open.points.count > 1 {
-            segments.append(DifferenceSegment(points: open.points, isBetter: open.isBetter))
+        if let current, current.points.count > 1 {
+            segments.append(DifferenceSegment(points: current.points, verdict: current.verdict))
         }
         return segments
     }
 }
 
 extension SpentOrIncome {
-    /// Whether a Difference of `differenceCents`, the line's total less the gray line's, is better for the tab, or `nil`
-    /// when there is none. Over the gray line is worse for Spent and better for Income; under it is the reverse.
-    func isBetter(differenceCents: Double) -> Bool? {
+    /// Whether a Difference of `differenceCents`, the line's total less the gray line's, is better for the tab or worse,
+    /// or `nil` when there is none. Over the gray line is worse for Spent and better for Income; under it is the reverse.
+    func verdict(differenceCents: Double) -> DifferenceVerdict? {
         guard differenceCents != 0 else { return nil }
-        return (differenceCents > 0) == (self == .income)
+        return (differenceCents > 0) == (self == .income) ? .better : .worse
     }
 }

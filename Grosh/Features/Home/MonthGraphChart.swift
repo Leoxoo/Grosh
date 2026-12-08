@@ -152,7 +152,8 @@ struct MonthGraphChart: View {
 /// The popup over the marker: the selected day's date, the running total through it or, on a day still to come, the
 /// total expected by then and what is scheduled that day while the dotted line is drawn, and the gray line's total there
 /// under the legend's name for it, followed by the Difference, signed and tinted red where it is worse and green where
-/// it is better, while Settings → Month graph shows it. Where that row is too wide, the Difference drops its cents.
+/// it is better, while Settings → Month graph shows it and the lines don't meet. Where that row is too wide, the
+/// Difference drops its cents.
 private struct MonthGraphPopup: View {
     let popup: MonthGraph.Popup
     /// The currency the graph's totals are in, which what is scheduled counts in.
@@ -206,24 +207,14 @@ private struct MonthGraphPopup: View {
             Text(Strings.Home.namedAmount(comparisonName, comparison.formatted()))
                 .foregroundStyle(.secondary)
             if showsDifference, let difference = popup.difference {
-                Text(difference.signedFormatted(showsCents: showsCents))
+                Text(difference.amount.signedFormatted(showsCents: showsCents))
                     .fontWeight(.semibold)
-                    .foregroundStyle(differenceColor)
+                    .foregroundStyle(difference.verdict.color)
             }
         }
         .font(.caption)
         .monospacedDigit()
         .lineLimit(1)
-    }
-
-    /// Green where the Difference is better for the tab and red where it is worse, as the shading is; gray where there
-    /// is none.
-    private var differenceColor: Color {
-        switch popup.isDifferenceBetter {
-        case true?: SpentOrIncome.income.color
-        case false?: SpentOrIncome.spent.color
-        case nil: .secondary
-        }
     }
 }
 
@@ -244,7 +235,7 @@ private struct MonthGraphDifferenceShading: View {
                 guard let plotFrame = proxy.plotFrame else { return }
                 let origin = geometry[plotFrame].origin
                 for segment in segments {
-                    let color = (segment.isBetter ? SpentOrIncome.income : SpentOrIncome.spent).color
+                    let color = segment.verdict.color
                     let gradient = Gradient(colors: [color.opacity(Self.opacity), color.opacity(0)])
                     for (start, end) in zip(segment.points, segment.points.dropFirst()) {
                         guard let lineStart = place(start.position, start.lineCents, from: origin),

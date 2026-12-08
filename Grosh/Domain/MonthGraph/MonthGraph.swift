@@ -27,11 +27,9 @@ struct MonthGraph {
         let total: Money?
         /// The gray line's total through the end of the day, or `nil` when the tab has no gray line.
         let comparison: Money?
-        /// The Difference on the day: `total` less `comparison`, signed, or `nil` when either is.
-        let difference: Money?
-        /// Whether `difference` is better for the tab (over the gray line for Income, under it for Spent) or worse, or
-        /// `nil` when there is no Difference or it is zero.
-        let isDifferenceBetter: Bool?
+        /// The Difference on the day: `total` less `comparison`, and whether that is better or worse for the tab, or
+        /// `nil` when either is `nil` or the two are the same, where the lines meet.
+        let difference: Difference?
         /// The Occurrences the Recurring transactions have due on the day, the most recently added schedule first, each
         /// adding its `countedAmount(in:)` to the tab's total: only on a day after today in the current period.
         let scheduled: [ScheduledOccurrence]
@@ -162,14 +160,18 @@ struct MonthGraph {
         let total = dailyTotals.total(on: day)
         let comparison = dailyComparisons?.total(on: day)
         let difference = total.flatMap { total in
-            comparison.map { Money(cents: total.cents - $0.cents, currencyCode: currencyCode) }
+            comparison.flatMap { comparison -> Difference? in
+                let cents = total.cents - comparison.cents
+                return side.verdict(differenceCents: Double(cents)).map {
+                    Difference(amount: Money(cents: cents, currencyCode: currencyCode), verdict: $0)
+                }
+            }
         }
         return Popup(
             day: day,
             total: total,
             comparison: comparison,
             difference: difference,
-            isDifferenceBetter: difference.flatMap { side.isBetter(differenceCents: Double($0.cents)) },
             scheduled: projection?.occurrences(on: day) ?? [],
             expected: projection?.expectedTotal(through: day)
         )

@@ -30,7 +30,7 @@ struct MonthGraphDifferenceTests {
         let shading = try store.graph(.spent, comparingWith: .lastYear).differenceShading
 
         try #require(shading.count == 1)
-        #expect(shading[0].isBetter == false)
+        #expect(shading[0].verdict == .worse)
         #expect(shading[0].points.map(\.position) == [0] + (1...12).map(endOf))
         #expect(shading[0].points[1].lineCents == 50_00)
         #expect(shading[0].points[1].comparisonCents == 10_00)
@@ -43,7 +43,7 @@ struct MonthGraphDifferenceTests {
 
         let shading = try store.graph(.income, comparingWith: .lastYear).differenceShading
 
-        #expect(shading.map(\.isBetter) == [true])
+        #expect(shading.map(\.verdict) == [.better])
     }
 
     /// Spent goes $100 over last year's $0 on the 2nd, then $100 under once last year's $200 lands on the 5th: the gray
@@ -58,9 +58,9 @@ struct MonthGraphDifferenceTests {
         try #require(shading.count == 2)
         let worse = shading[0].points
         let better = shading[1].points
-        #expect(shading[0].isBetter == false)
+        #expect(shading[0].verdict == .worse)
         #expect(Array(worse.dropLast().map(\.position)) == (1...4).map(endOf))
-        #expect(shading[1].isBetter == true)
+        #expect(shading[1].verdict == .better)
         #expect(Array(better.dropFirst().map(\.position)) == (5...12).map(endOf))
         let crossing = try #require(worse.last)
         #expect(better.first == crossing)
@@ -82,7 +82,7 @@ struct MonthGraphDifferenceTests {
         try #require(shading.count == 2)
         #expect(shading[0].points.map(\.position) == [0] + (1...3).map(endOf))
         #expect(shading[1].points.map(\.position) == (5...12).map(endOf))
-        #expect(shading.map(\.isBetter) == [false, false])
+        #expect(shading.map(\.verdict) == [.worse, .worse])
     }
 
     /// Nothing counts before this month, so no period counts toward the Average and the tab has no gray line.
@@ -103,7 +103,7 @@ struct MonthGraphDifferenceTests {
         let september = CalendarMonth(day(2026, 9, 1))
         let shading = try store.graph(.spent, in: september, comparingWith: .lastYear).differenceShading
 
-        #expect(shading.map(\.isBetter) == [false])
+        #expect(shading.map(\.verdict) == [.worse])
         #expect(shading.last?.points.last?.position == 1)
     }
 
@@ -120,25 +120,35 @@ struct MonthGraphDifferenceTests {
         let under = spent.popup(on: today)
         let ahead = spent.popup(on: day(2026, 10, 20))
 
-        #expect(over.difference == Money(cents: 100_00))
-        #expect(over.isDifferenceBetter == false)
-        #expect(under.difference == Money(cents: -100_00))
-        #expect(under.isDifferenceBetter == true)
+        #expect(over.difference == MonthGraph.Difference(amount: Money(cents: 100_00), verdict: .worse))
+        #expect(under.difference == MonthGraph.Difference(amount: Money(cents: -100_00), verdict: .better))
         #expect(ahead.difference == nil)
-        #expect(ahead.isDifferenceBetter == nil)
     }
 
-    /// Income $300 against last year's $100 is better by $200; level on the day before is no Difference to tint.
+    /// Income $300 against last year's $100 is better by $200.
     @Test func forIncomeOverTheGrayLineIsTheBetterDifference() throws {
         try store.record(100_00, "Salary", .income, on: day(2025, 10, 2))
         try store.record(300_00, "Salary", .income, on: day(2026, 10, 2))
 
         let income = try store.graph(.income, comparingWith: .lastYear)
 
-        #expect(income.popup(on: day(2026, 10, 2)).difference == Money(cents: 200_00))
-        #expect(income.popup(on: day(2026, 10, 2)).isDifferenceBetter == true)
-        #expect(income.popup(on: day(2026, 10, 1)).difference == Money(cents: 0))
-        #expect(income.popup(on: day(2026, 10, 1)).isDifferenceBetter == nil)
+        #expect(
+            income.popup(on: day(2026, 10, 2)).difference
+                == MonthGraph.Difference(amount: Money(cents: 200_00), verdict: .better)
+        )
+    }
+
+    /// Level with the gray line, $0 against last year's $0 on the 1st, is no Difference at all, as there is no shading
+    /// where the lines meet, so the popup shows none rather than a gray "$0.00".
+    @Test func whereTheLinesMeetThePopupHasNoDifference() throws {
+        try store.record(100_00, "Salary", .income, on: day(2025, 10, 2))
+        try store.record(300_00, "Salary", .income, on: day(2026, 10, 2))
+
+        let level = try store.graph(.income, comparingWith: .lastYear).popup(on: day(2026, 10, 1))
+
+        #expect(level.total == Money(cents: 0))
+        #expect(level.comparison == Money(cents: 0))
+        #expect(level.difference == nil)
     }
 
     @Test func withoutAGrayLineThePopupHasNoDifference() throws {
@@ -147,6 +157,5 @@ struct MonthGraphDifferenceTests {
         let popup = try store.graph(.spent).popup(on: today)
 
         #expect(popup.difference == nil)
-        #expect(popup.isDifferenceBetter == nil)
     }
 }
