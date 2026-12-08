@@ -70,7 +70,8 @@ struct MonthGraphChart: View {
         .chartXAxis {
             AxisMarks(values: labeledDays.map { graph.position(of: $0) }) { value in
                 AxisGridLine()
-                AxisValueLabel(anchor: .top) {
+                // A week's last day sits on the right edge, where a centered label wouldn't fit and would be dropped.
+                AxisValueLabel(anchor: graph.span.length == .week && value.index == labeledDays.count - 1 ? .topTrailing : .top) {
                     let day = labeledDays[value.index]
                     if graph.span.labelsMonths {
                         Text(day.date(), format: .dateTime.month(.abbreviated))

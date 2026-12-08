@@ -47,10 +47,10 @@ struct MonthGraph {
     /// The legend's name for the line, as the strip on the card's top names the period: "This month", "Last month",
     /// "07/2026".
     let lineName: String
-    /// What the gray line is, which the legend and the popup name it after: Last year when the "vs last year" switch
-    /// asks for it and it is available, otherwise the Average.
+    /// What the gray line is, which the legend and the popup name it after: Last year, or Last week for a week, when
+    /// the "vs last year" switch asks for it and it is available, otherwise the Average.
     let comparison: MonthGraphComparison
-    /// Whether Last year is available for the period, so the "vs last year" switch can be used.
+    /// Whether Last year, or Last week for a week, is available for the period, so the "vs last year" switch can be used.
     let isLastYearAvailable: Bool
     /// The running total through the end of each day the line reaches, the first day first.
     private let dailyTotals: [DailyTotal]
@@ -76,13 +76,14 @@ struct MonthGraph {
             preconditionFailure("A Month graph shows a week, month, quarter or year")
         }
         let dailyTotals = counted.dailyTotals(side, in: span, through: today, currencyCode: currencyCode)
-        let lastYear = MonthGraphComparison.lastYear.dailyTotals(
+        let earlier = MonthGraphComparison.earlier(of: span.length)
+        let earlierTotals = earlier.dailyTotals(
             side, of: counted, countingFrom: firstDay, for: period, currencyCode: currencyCode
         )
-        self.isLastYearAvailable = lastYear != nil
-        if choice == .lastYear, let lastYear {
-            self.comparison = .lastYear
-            self.dailyComparisons = lastYear
+        self.isLastYearAvailable = earlierTotals != nil
+        if choice != .average, let earlierTotals {
+            self.comparison = earlier
+            self.dailyComparisons = earlierTotals
         } else {
             // A switch left on shows the Average while Last year isn't available, and Last year again once it is.
             self.comparison = .average
@@ -125,9 +126,9 @@ struct MonthGraph {
     /// current period is today.
     var defaultSelection: CalendarDay { dailyTotals.last?.day ?? span.first }
 
-    /// Whether the "vs last year" switch applies: only a month has a same month of last year.
-    var offersLastYear: Bool {
-        if case .month = period { true } else { false }
+    /// What the "vs last year" switch reads: "vs last week" on a week, "vs last year" otherwise.
+    var earlierSwitchName: LocalizedStringResource {
+        span.length == .week ? Strings.Home.vsLastWeek : Strings.Home.vsLastYear
     }
 
     /// How the period's end is named in the legend and the popup: "month end", "week end" and so on.

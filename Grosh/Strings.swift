@@ -156,6 +156,7 @@ nonisolated enum Strings {
         static let reports: LocalizedStringResource = "Reports"
         static let seeReports: LocalizedStringResource = "See reports"
         static let vsLastYear: LocalizedStringResource = "vs last year"
+        static let vsLastWeek: LocalizedStringResource = "vs last week"
         static let weekEnd: LocalizedStringResource = "week end"
         static let monthEnd: LocalizedStringResource = "month end"
         static let quarterEnd: LocalizedStringResource = "quarter end"
@@ -166,6 +167,8 @@ nonisolated enum Strings {
         static func underAverage(_ amount: String) -> LocalizedStringResource { "\(amount) under average" }
         static func overLastYear(_ amount: String) -> LocalizedStringResource { "\(amount) over last year" }
         static func underLastYear(_ amount: String) -> LocalizedStringResource { "\(amount) under last year" }
+        static func overLastWeek(_ amount: String) -> LocalizedStringResource { "\(amount) over last week" }
+        static func underLastWeek(_ amount: String) -> LocalizedStringResource { "\(amount) under last week" }
         static func scheduledExpectedBy(_ end: String, _ amount: String) -> LocalizedStringResource { "Scheduled · Expected by \(end) \(amount)" }
     }
 
@@ -889,6 +892,7 @@ nonisolated enum Strings {
         static let cantCountIncome: LocalizedStringResource = "Can't Count Income"
         static let whatTheAverageIs: LocalizedStringResource = "What the Average is"
         static let comparedToLastYear: LocalizedStringResource = "Compared to last year"
+        static let comparedToLastWeek: LocalizedStringResource = "Compared to last week"
         static func comparedToWeekAverage(_ count: Int) -> LocalizedStringResource { "Compared to \(count)-Week Avg" }
         static func comparedToMonthAverage(_ count: Int) -> LocalizedStringResource { "Compared to \(count)-Month Avg" }
         static func comparedToQuarterAverage(_ count: Int) -> LocalizedStringResource { "Compared to \(count)-Quarter Avg" }

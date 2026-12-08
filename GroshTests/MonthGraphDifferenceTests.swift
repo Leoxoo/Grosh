@@ -172,6 +172,8 @@ struct MonthGraphDifferenceRowTests {
         (.average, -5420, true, "$54.20 under average"),
         (.lastYear, 298405, true, "$2,984.05 over last year"),
         (.lastYear, -1050, true, "$10.50 under last year"),
+        (.lastWeek, 2000, true, "$20.00 over last week"),
+        (.lastWeek, -2000, true, "$20.00 under last week"),
         (.average, 10759, false, "$108 over average"),
     ])
     func namesHowFarOverOrUnder(comparison: MonthGraphComparison, cents: Int, showsCents: Bool, expected: String) {

@@ -1,7 +1,7 @@
 import Foundation
 
-/// The gray line a Month graph tab compares its period with: the Average, or Last year while the "vs last year" switch
-/// is on. Either is the mean of the running totals of other periods, each laid out across the period shown so that
+/// The gray line a Month graph tab compares its period with: the Average, or while the "vs last year" switch is on, Last
+/// year, or Last week for a week. Either is the mean of the running totals of other periods, each laid out across the period shown so that
 /// periods of different lengths line up.
 ///
 /// The Average takes up to ``averagePeriodCount`` complete periods of the same length before the period shown. Periods count from the
@@ -9,13 +9,15 @@ import Foundation
 /// before it doesn't, and a counted period with nothing for the tab counts as zero. The period shown is never part of its
 /// own Average.
 ///
-/// Last year takes the same month 12 months before the month shown, and only for a month: a month with nothing for the tab
-/// is no comparison, and neither is a month before the first transaction that counts.
+/// Last year takes the same month, quarter or year a year before the one shown, and Last week the week before a week: an
+/// earlier period with nothing for the tab is no comparison, and neither is one before the first transaction that counts.
 enum MonthGraphComparison {
     case average
     case lastYear
+    case lastWeek
 
-    /// The comparison the "vs last year" switch picks: Last year while it is on, otherwise the Average.
+    /// The comparison the "vs last year" switch picks: Last year while it is on, which a week shows as Last week
+    /// (``MonthGraph``), otherwise the Average.
     init(comparesWithLastYear: Bool) {
         self = comparesWithLastYear ? .lastYear : .average
     }
@@ -57,6 +59,24 @@ enum MonthGraphComparison {
         switch self {
         case .average: String(localized: Strings.Home.average)
         case .lastYear: String(localized: Strings.Periods.lastYear)
+        case .lastWeek: String(localized: Strings.Periods.lastWeek)
+        }
+    }
+
+    /// What the "vs last year" switch shows the period as: Last week for a week, Last year for a month, quarter or year.
+    static func earlier(of length: GraphSpan.Length) -> MonthGraphComparison {
+        length == .week ? .lastWeek : .lastYear
+    }
+
+    /// The period Last year or Last week compares `period` with: the same month, quarter or year a year before, or the
+    /// week before; `nil` for the Average, or for a period the comparison doesn't apply to.
+    private func earlierPeriod(of period: Period) -> Period? {
+        switch (self, period) {
+        case (.lastYear, .month(let month)): .month(Self.lastYear(of: month))
+        case (.lastYear, .quarter(let year, let quarter)): .quarter(year: year - 1, quarter: quarter)
+        case (.lastYear, .year(let year)): .year(year - 1)
+        case (.lastWeek, .week(let first)): .week(startingOn: first.adding(days: -7))
+        default: nil
         }
     }
 
@@ -95,12 +115,10 @@ enum MonthGraphComparison {
             return Array(
                 Self.averagedPeriods(before: period).compactMap { GraphSpan($0) }.prefix { $0.first >= firstCountedStart }
             )
-        case .lastYear:
-            // Only a month has a same month of last year, and it is there only when it holds something that counts.
-            guard case .month(let month) = period else { return [] }
-            let lastYear = Self.lastYear(of: month)
-            guard counted.contains(where: { $0.side == side && CalendarMonth($0.day) == lastYear }),
-                  let span = GraphSpan(.month(lastYear))
+        case .lastYear, .lastWeek:
+            // The earlier period is there only when it holds something that counts.
+            guard let earlier = earlierPeriod(of: period), let span = GraphSpan(earlier),
+                  counted.contains(where: { $0.side == side && $0.day >= span.first && $0.day <= span.last })
             else { return [] }
             return [span]
         }
@@ -122,7 +140,7 @@ enum MonthGraphComparison {
 
 extension MonthGraphComparison {
     /// The popup's row of its own for `difference`, the line less the gray line: how far over or under the gray line,
-    /// by its name, "$107.59 over average", "$10.50 under last year"; without cents rounded to whole units.
+    /// by its name, "$107.59 over average", "$10.50 under last year", "$20.00 over last week"; without cents rounded to whole units.
     func differenceRow(_ difference: Money, showsCents: Bool, locale: Locale = .current) -> String {
         let amount = Money(cents: abs(difference.cents), currencyCode: difference.currencyCode)
             .formatted(showsCents: showsCents, locale: locale)
@@ -132,6 +150,8 @@ extension MonthGraphComparison {
             String(localized: isOver ? Strings.Home.overAverage(amount) : Strings.Home.underAverage(amount))
         case .lastYear:
             String(localized: isOver ? Strings.Home.overLastYear(amount) : Strings.Home.underLastYear(amount))
+        case .lastWeek:
+            String(localized: isOver ? Strings.Home.overLastWeek(amount) : Strings.Home.underLastWeek(amount))
         }
     }
 }

@@ -242,7 +242,10 @@ One bar or row of Net income and Trend: a day, week, month, quarter or year of t
 The gray line a Month graph tab compares its period with unless Last year is on: the mean of the running totals of up to three complete periods of the same length before the period shown. On Home the period is a month; on the Income and Spent details' comparison card it is a week, month, quarter or year. Periods before the one holding the first transaction that counts are left out; a later one with nothing that counts is zero.
 
 **Last year**:
-The gray line a Month graph tab shows in place of the Average while its "vs last year" switch is on: the same month 12 months before the month shown. It is there only when that month holds something that counts for the tab; otherwise the switch is greyed out and the tab shows the Average, keeping the switch as it was. One switch serves both tabs, remembered between launches.
+The gray line a Month graph tab shows in place of the Average while its "vs last year" switch is on: the same month, quarter or year a year before the one shown (Q3 2026 against Q3 2025). It is there only when that period holds something that counts for the tab; otherwise the switch is greyed out and the tab shows the Average, keeping the switch as it was. One switch serves both tabs and every period length, remembered between launches.
+
+**Last week**:
+What Last year is for a week: the week before the one shown. On a week the switch reads "vs last week".
 
 **Difference**:
 How far a Month graph tab's line is over or under its gray line on a day. Over is worse for Spent and better for Income; under is the reverse.

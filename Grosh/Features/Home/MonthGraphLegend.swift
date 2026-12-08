@@ -2,7 +2,8 @@ import SwiftUI
 
 /// The legend under a Month graph tab's chart: a short stroke in each line's color and its name, the month as the
 /// strip names it ("This month", "Last month", "07/2026") for the line in the tab's color and, while the chart has
-/// one, "Average" or "Last year" for the gray line; then, at the right end, the "vs last year" switch. While the
+/// one, "Average", "Last year" or "Last week" for the gray line; then, at the right end, the "vs last year" switch ("vs last
+/// week" on a week). While the
 /// chart has a dotted line and Settings → Month graph shows it, a row under them names it "Scheduled", with Expected by
 /// month end.
 struct MonthGraphLegend: View {
@@ -21,12 +22,12 @@ struct MonthGraphLegend: View {
                     entry(Text(verbatim: graph.comparison.name), color: .comparison)
                 }
                 Spacer(minLength: 0)
-                if graph.offersLastYear, let comparesWithLastYear {
-                    Toggle(Strings.Home.vsLastYear, isOn: withoutAnimation(comparesWithLastYear))
+                if let comparesWithLastYear {
+                    Toggle(graph.earlierSwitchName, isOn: withoutAnimation(comparesWithLastYear))
                         .toggleStyle(.switch)
                         .controlSize(.mini)
                         .fixedSize()
-                        // Greyed out but left as set, so it applies again on a month with Last year.
+                        // Greyed out but left as set, so it applies again on a period with Last year.
                         .disabled(!graph.isLastYearAvailable)
                 }
             }
