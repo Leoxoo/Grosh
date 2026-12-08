@@ -6,7 +6,8 @@ import Foundation
 /// Its line is the period's running total, starting at zero at the start of its first day. The end of day `d` of an `N`-day
 /// period sits `d/N` of the way across, so periods of different lengths span the same width. In the current period the
 /// line runs through today; in an earlier one, through its last day. The gray line it is compared with, the Average or
-/// Last year (``MonthGraphComparison``), runs across the whole period. In the current period, a dotted line continues from
+/// Last year (``MonthGraphComparison``), runs across the whole period; the Difference shading tints the gap between the
+/// two where the line reaches (``differenceShading``). In the current period, a dotted line continues from
 /// today to the end of the period with what the Recurring transactions still have due (``MonthGraphProjection``).
 ///
 /// Home's Month graph shows a month of the strip, counting the Total. The Income and Spent details' comparison shows any
@@ -26,6 +27,11 @@ struct MonthGraph {
         let total: Money?
         /// The gray line's total through the end of the day, or `nil` when the tab has no gray line.
         let comparison: Money?
+        /// The Difference on the day: `total` less `comparison`, signed, or `nil` when either is.
+        let difference: Money?
+        /// Whether `difference` is better for the tab (over the gray line for Income, under it for Spent) or worse, or
+        /// `nil` when there is no Difference or it is zero.
+        let isDifferenceBetter: Bool?
         /// The Occurrences the Recurring transactions have due on the day, the most recently added schedule first, each
         /// adding its `countedAmount(in:)` to the tab's total: only on a day after today in the current period.
         let scheduled: [ScheduledOccurrence]
@@ -153,10 +159,17 @@ struct MonthGraph {
 
     /// What the popup says about `day`.
     func popup(on day: CalendarDay) -> Popup {
-        Popup(
+        let total = dailyTotals.total(on: day)
+        let comparison = dailyComparisons?.total(on: day)
+        let difference = total.flatMap { total in
+            comparison.map { Money(cents: total.cents - $0.cents, currencyCode: currencyCode) }
+        }
+        return Popup(
             day: day,
-            total: dailyTotals.total(on: day),
-            comparison: dailyComparisons?.total(on: day),
+            total: total,
+            comparison: comparison,
+            difference: difference,
+            isDifferenceBetter: difference.flatMap { side.isBetter(differenceCents: Double($0.cents)) },
             scheduled: projection?.occurrences(on: day) ?? [],
             expected: projection?.expectedTotal(through: day)
         )
