@@ -244,6 +244,12 @@ The gray line a Month graph tab compares its period with unless Last year is on:
 **Last year**:
 The gray line a Month graph tab shows in place of the Average while its "vs last year" switch is on: the same month 12 months before the month shown. It is there only when that month holds something that counts for the tab; otherwise the switch is greyed out and the tab shows the Average, keeping the switch as it was. One switch serves both tabs, remembered between launches.
 
+**Difference**:
+How far a Month graph tab's line is over or under its gray line on a day. Over is worse for Spent and better for Income; under is the reverse.
+
+**Difference shading**:
+The tint between a Month graph tab's line and its gray line, through today: red where the Difference is worse, green where it is better, strongest at the line and fading toward the gray line. Where the lines meet there is none.
+
 **Daily average**:
 A period's total divided by the days it covers: through today in the current period, every day of a past one. Income and Spent details show it, except on the Day range.
 
