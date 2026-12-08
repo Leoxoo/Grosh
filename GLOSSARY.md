@@ -227,13 +227,13 @@ The full-screen summary opened from Home's Month graph: for the Wallet selector'
 Income less Spent for a period: what came in less what went out, not counting transfers, Starting balances, Loan and Debt payments, or anything excluded from report.
 
 **Category report**:
-The Report's card splitting Income and Spent into their parent categories, as donuts: the five largest each get a slice, and the rest share one Everything else slice.
+The Report's card splitting Income and Spent into their parent categories, as donuts. The largest categories the donut has room for each get a slice and an icon on a leg to the middle of it; the rest share one Everything else slice. How many get their own depends on the donut's size: every icon must stay near its slice, and every slice must be clearly wider than its leg.
 
 **Breakdown** / **Trend**:
 The two views of Income or Spent details: Breakdown lists the parent categories with their shares, and Trend bars each Step of the period.
 
 **Everything else**:
-The one slice of a Category report donut that holds every parent category beyond the five largest.
+The one slice of a Category report donut that holds every parent category too small, or too crowded, for a slice of its own. When even it is too thin for a leg, it has no icon.
 
 **Step**:
 One bar or row of Net income and Trend: a day, week, month, quarter or year of the period, cut at the period's edges and at today. A Day or Week range splits into days, a Month into weeks, a Quarter or Year into months, and All time or a custom range by its length.

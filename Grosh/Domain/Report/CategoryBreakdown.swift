@@ -13,21 +13,6 @@ struct CategoryTotal {
 /// A side's period total split by parent category, for the Category report's donut and the Breakdown list. A
 /// subcategory's amount adds into its parent, and anything filed directly under a parent counts there too.
 struct CategoryBreakdown {
-    /// Which of the Report's donuts the slices are for.
-    enum Donut {
-        /// The Category report card's: the ``ownSliceCount`` largest parent categories, then Everything else.
-        case report
-        /// The Income and Spent details': every parent category of at least ``detailsMinimumShare`` of the side, then
-        /// Everything else for the smaller ones.
-        case details
-    }
-
-    /// How many parent categories get a slice of their own on the Report's donut before the rest share Everything else.
-    static let ownSliceCount = 5
-    /// The smallest share of the side a parent category can be and keep a slice of its own on the details' donut, so no
-    /// slice is too thin to see.
-    static let detailsMinimumShare = 0.02
-
     /// One donut slice: a parent category, or the smaller ones together.
     enum Slice {
         case category(CategoryTotal)
@@ -76,22 +61,16 @@ struct CategoryBreakdown {
         self.shareBase = aboveZero.reduce(0) { $0 + $1.total.cents }
     }
 
-    /// The slices of `donut`, largest first.
-    func slices(for donut: Donut) -> [Slice] {
-        switch donut {
-        case .report: slices(ownSliceLimit: Self.ownSliceCount)
-        case .details: slices(ownSliceLimit: .max, minimumShare: Self.detailsMinimumShare)
-        }
+    /// The share of each category above zero, largest first: what the donut decides from how many get a slice of their own.
+    var shares: [Double] {
+        aboveZero.map { share(of: $0.total) }
     }
 
-    /// Up to `ownSliceLimit` categories above zero, each at least `minimumShare` of the categories above zero, get a
-    /// slice of their own. Every other category above zero, the ones too small to be shown on their own and those past
-    /// the limit, shares one Everything else slice.
-    private func slices(ownSliceLimit: Int, minimumShare: Double = 0) -> [Slice] {
-        let large = aboveZero.filter { share(of: $0.total) >= minimumShare }
-        let own = Array(large.prefix(ownSliceLimit))
-        let ownCategories = Set(own.map(\.category))
-        let rest = aboveZero.filter { !ownCategories.contains($0.category) }
+    /// The donut's slices, largest first: the `ownCount` largest categories above zero each get a slice of their own, and
+    /// every other category above zero shares one Everything else slice.
+    func slices(ownCount: Int) -> [Slice] {
+        let own = Array(aboveZero.prefix(max(ownCount, 0)))
+        let rest = aboveZero.dropFirst(own.count)
         var slices = own.map { Slice.category($0) }
         if !rest.isEmpty {
             slices.append(.everythingElse(

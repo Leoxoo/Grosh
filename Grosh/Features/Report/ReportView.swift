@@ -55,6 +55,8 @@ struct ReportView: View {
                         spent: CategoryBreakdown(side: .spent, of: counted, currencyCode: history.currencyCode),
                         onOpen: { path.append(ReportScreen.details(.side($0))) }
                     )
+                    // Narrow side insets, so each donut's column is wide enough for its percents at three and nine o'clock.
+                    .listRowInsets(EdgeInsets(top: 11, leading: 8, bottom: 11, trailing: 8))
                 }
             }
             .roundedSectionsListStyle()

@@ -10,7 +10,8 @@ struct CategoryReportCard: View {
     let onOpen: (SpentOrIncome) -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        // No spacing: each donut keeps its percents inside its own half.
+        HStack(alignment: .top, spacing: 0) {
             side(spent)
             side(income)
         }
