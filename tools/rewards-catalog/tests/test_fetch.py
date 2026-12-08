@@ -394,6 +394,67 @@ class RunTests(unittest.TestCase):
         self.assertEqual(self.state["b"]["changedAt"], "2026-10-20")
         self.assertTrue((self.cache / "a" / "previous.txt").exists())
 
+    def test_a_change_the_model_does_not_read_is_reported_with_nothing_to_extract(self):
+        menu = lambda first: "".join(f"<p>{item}</p>" for item in (first, "Cards", "Help", "Sign in", "Contact us"))
+        self.web.route("https://x.test/a", page(menu("Home") + BODY))
+        self.go()
+        before = dict(self.state["a"])
+        self.web.route("https://x.test/a", page(menu("Start") + BODY))
+        summary = self.go(day="2026-11-20")
+        outcome = next(o for o in summary.outcomes if o.card_id == "a")
+        self.assertEqual((outcome.status, outcome.reading_changed), ("changed", False))
+        self.assertNotEqual(self.state["a"]["hash"], before["hash"])
+        self.assertEqual(fetch.reading_hash(self.state["a"]), fetch.reading_hash(before))
+        text = fetch.report(summary, len(self.cards))
+        self.assertIn("## changed, nothing to extract", text)
+        self.assertNotIn("## changed\n", text)
+
+    def test_a_changed_rate_changes_what_the_model_reads(self):
+        self.go()
+        before = dict(self.state["a"])
+        self.web.route("https://x.test/a", page(BODY.replace("Earn 3%", "Earn 4%")))
+        summary = self.go(day="2026-11-20")
+        outcome = next(o for o in summary.outcomes if o.card_id == "a")
+        self.assertEqual((outcome.status, outcome.reading_changed), ("changed", True))
+        self.assertNotEqual(fetch.reading_hash(self.state["a"]), fetch.reading_hash(before))
+        self.assertIn("## changed\n", fetch.report(summary, len(self.cards)))
+
+    def test_a_page_fetched_before_readings_were_kept_gets_one_without_a_full_read(self):
+        self.web.route("https://x.test/a", page(etag='"v1"'))
+        self.go()
+        reading = self.state["a"].pop("readingHash")
+        self.web.route("https://x.test/a", page(status=304))
+        self.go(day="2026-11-20")
+        self.assertEqual(self.state["a"]["readingHash"], reading)
+
+    def test_when_each_page_was_last_read_is_kept_on_this_machine_whatever_came_of_it(self):
+        from datetime import datetime, timedelta, timezone
+        self.assertEqual(fetch.read_dates(self.cache), {})
+        self.go()
+        self.web.route("https://x.test/a", page(status=500))
+        pacific = datetime(2026, 11, 20, 18, 5, tzinfo=timezone(timedelta(hours=-8)))
+        fetch.run(self.cards, self.state, self.cache, self.web, throttle(), "2026-11-20", clock=lambda: pacific)
+        self.assertEqual(fetch.read_dates(self.cache), dict.fromkeys(("a", "b", "c"), "2026-11-20T18:05:00-08:00"))
+        self.assertEqual(set(self.state["a"]), {"url", "hash", "readingHash", "textChars", "finalUrl", "changedAt", "lastStatus"})
+
+    def test_a_page_read_again_unchanged_keeps_its_reading(self):
+        self.go()
+        self.state["a"]["readingHash"] = "read-by-an-older-model-text"  # the lines the model reads were tuned since
+        summary = self.go(day="2026-11-20")
+        self.assertEqual(self.statuses(summary)["a"], "unchanged")
+        self.assertEqual(self.state["a"]["readingHash"], "read-by-an-older-model-text")
+
+    def test_the_first_change_after_readings_were_kept_is_judged_against_the_saved_text(self):
+        menu = lambda first: "".join(f"<p>{item}</p>" for item in (first, "Cards", "Help", "Sign in", "Contact us"))
+        self.web.route("https://x.test/a", page(menu("Home") + BODY))
+        self.go()
+        reading = self.state["a"].pop("readingHash")  # fetched before readings were kept
+        self.assertEqual(fetch.saved_reading_hash("a", self.state["a"], self.cache), reading)
+        self.web.route("https://x.test/a", page(menu("Start") + BODY))
+        outcome = next(o for o in self.go(day="2026-11-20").outcomes if o.card_id == "a")
+        self.assertTrue(outcome.nothing_to_extract)
+        self.assertEqual(self.state["a"]["readingHash"], reading)
+
     def test_a_failed_fetch_keeps_the_last_hash(self):
         self.go()
         kept = self.state["a"]["hash"]
@@ -537,7 +598,7 @@ class CalendarPageTests(unittest.TestCase):
     def test_a_card_with_no_calendar_page_has_the_state_and_hash_it_always_had(self):
         self.go({"id": "a", "sourceUrl": "https://x.test/a"})
         entry = self.state["a"]
-        self.assertEqual(set(entry), {"url", "hash", "textChars", "finalUrl", "changedAt", "lastStatus"})
+        self.assertEqual(set(entry), {"url", "hash", "readingHash", "textChars", "finalUrl", "changedAt", "lastStatus"})
         self.assertEqual(fetch.pages_hash(entry), entry["hash"])
         self.assertEqual(self.web.fetched(CALENDAR_URL), 0)
         self.assertFalse((self.cache / "a" / "calendar.txt").exists())

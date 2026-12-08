@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import http.client
 import importlib.util
 import json
 import os
@@ -524,6 +525,8 @@ class App:
         cards, state, settings = self.cards(), fetch.read_json(self.paths.state, {}), self.settings()
         decisions = review.load_decisions(self.paths.decisions)
         color_decisions, bank_colors = colors.load_decisions(self.paths.decisions), self._bank_colors()
+        records, matched = self.opencard()
+        read_dates = fetch.read_dates(self.paths.cache)
         rows = []
         for card in cards:
             entry = state.get(card["id"], {})
@@ -531,7 +534,7 @@ class App:
             page = extract.has_page(card, state, self.paths.cache)
             pending = (
                 False if not page
-                else not extract.up_to_date(self.paths.candidates / f"{card['id']}.json", fetch.pages_hash(entry), settings["model"], entry)
+                else not extract.up_to_date(self.paths.candidates / f"{card['id']}.json", entry)
             )
             rows.append({
                 "id": card["id"], "name": card["name"], "issuer": card["issuer"], "kind": card["rewardKind"],
@@ -551,23 +554,30 @@ class App:
                     "statsText": format_stats(candidate.get("stats")),
                 },
                 "pending": pending,
+                # its rules were read from text a model would no longer read on its pages (a failed one is pending, not this)
+                "outOfDate": page and extract.out_of_date(candidate, entry),
                 # how many of its rules wait for a person, or were accepted or rejected (None: nothing to review)
                 "review": self._counts(card["id"], candidate, decisions),
                 "color": self._color_row(card, color_decisions, bank_colors),
                 "opencard": self._opencard_count(card["id"], candidate, decisions),
+                # the day OpenCard updated the card, when that is after we last read its page here: a reason to fetch it
+                "opencardUpdated": opencard.updated_after(records[matched[card["id"]]], read_dates.get(card["id"])) if card["id"] in matched else None,
             })
         summary: dict[str, int] = {"cards": len(rows), "fetched": 0, "pending": 0, "extracted": 0, "failed": 0,
-                                   "colorsWaiting": 0, "opencardDiffers": 0, **dict.fromkeys(review.COUNTS, 0)}
+                                   "colorsWaiting": 0, "opencardDiffers": 0, "opencardUpdated": 0, "outOfDate": 0, "notExtracted": 0,
+                                   **dict.fromkeys(review.COUNTS, 0)}
         for row in rows:
             summary["fetched"] += row["fetch"]["hasPage"]
             summary["pending"] += row["pending"]
+            summary["outOfDate"] += row["outOfDate"]
+            summary["notExtracted"] += row["pending"] and row["extract"] is None
             summary["extracted"] += bool(row["extract"] and row["extract"]["status"] == "ok")
             summary["failed"] += bool(row["extract"] and row["extract"]["status"] == "failed")
             for name, count in (row["review"] or {}).items():
                 summary[name] += count
             summary["colorsWaiting"] += row["color"]["waiting"]
             summary["opencardDiffers"] += bool(row["opencard"] and row["opencard"]["differs"])
-        records, matched = self.opencard()
+            summary["opencardUpdated"] += bool(row["opencardUpdated"])
         return {
             "cards": rows, "summary": summary, "settings": public_settings(settings), "promptVersion": extract.PROMPT_VERSION, "restart": RESTART if self.stale() else None,
             "catalog": catalog_terms(),
@@ -860,6 +870,8 @@ class App:
             return chosen, f"{len(chosen)} card(s) with a rotating bonus"
         if kind == "opencard":
             return [{"id": "opencard"}], "every card on opencardai.com, for comparison"
+        if kind == "check":
+            return cards, "every card's page, and OpenCard; nothing is extracted"
         if kind == "images":
             chosen = fetch.select(cards, [], "", None, state, cache=self.paths.cache, images=True)
             return chosen, "cards fetched before their card images were noted"
@@ -895,11 +907,10 @@ class App:
         with_pages = [c for c in cards if extract.has_page(c, state, self.paths.cache)]
         if which == "all":
             return with_pages, "every card with a page"
-        model = self.settings()["model"]
-        return [c for c in with_pages if not self._extracted(c, state, model)], "cards that need extracting"
+        return [c for c in with_pages if not self._extracted(c, state)], "cards that need extracting"
 
-    def _extracted(self, card: dict, state: dict, model: str) -> bool:
-        return extract.up_to_date(self.paths.candidates / f"{card['id']}.json", fetch.pages_hash(state[card["id"]]), model, state[card["id"]])
+    def _extracted(self, card: dict, state: dict) -> bool:
+        return extract.up_to_date(self.paths.candidates / f"{card['id']}.json", state[card["id"]])
 
     def start_job(self, body: dict) -> dict:
         kinds = {  # each kind of job: its name in the log, the `which` it takes, and what runs it
@@ -909,6 +920,7 @@ class App:
             "images": ("Note card images", ("missing",), self._run_images),
             "colors": ("Read card colors", ("ids", "missing", "all"), self._run_colors),
             "opencard": ("Fetch OpenCard's rates", ("all",), self._run_opencard),
+            "check": ("Check for changes", ("all",), self._run_check),
         }
         kind = body.get("kind")
         if kind not in kinds:
@@ -950,11 +962,47 @@ class App:
         self._guarded(job, work)
 
     def _run_opencard(self, job: Job, chosen: list[dict], force: bool) -> None:
+        self._guarded(job, lambda: self._fetch_opencard(job, force))
+
+    def _fetch_opencard(self, job: Job, force: bool) -> dict:
+        done = opencard.fetch_all(force=force, cache=self.paths.opencard, get=self.http_get,
+                                  throttle=fetch.Throttle(self.throttle_delay), stopped=job.stop.is_set, started=job.next_stage,
+                                  done_one=lambda card_id, status, detail: job.card_done(card_id, status, detail, "error" if status == "failed" else "info"))
+        job.log(opencard.summary_line(done))
+        return done
+
+    def _run_check(self, job: Job, chosen: list[dict], force: bool) -> None:
+        """Check for changes: read the OpenCard records it updated since we read them, then fetch every card's page, and say
+        what needs a person: the cards Out of date (what the model reads of their pages changed), the pages that changed
+        only outside the rates, and the cards OpenCard had updated since we last read our page, with what our page turned out
+        to be. OpenCard goes first because reading our pages clears its marks. Nothing is extracted: that is a person's
+        choice, from the cards this marks. OpenCard not answering only warns; the pages are what count."""
         def work() -> None:
-            done = opencard.fetch_all(force=force, cache=self.paths.opencard, get=self.http_get,
-                                      throttle=fetch.Throttle(self.throttle_delay), stopped=job.stop.is_set, started=job.next_stage,
-                                      done_one=lambda card_id, status, detail: job.card_done(card_id, status, detail, "error" if status == "failed" else "info"))
-            job.log(f"{done['fetched']} fetched, {done['kept']} kept from the last day, {len(done['failed'])} failed. {opencard.ATTRIBUTION}.")
+            try:
+                self._fetch_opencard(job, force=False)
+            except (OSError, ValueError, http.client.HTTPException) as problem:
+                job.log(f"OpenCard not read: {problem}", "warn")
+            if job.stop.is_set():
+                return
+            flagged = {row["id"]: row["name"] for row in self.overview()["cards"] if row["opencardUpdated"]}
+            job.next_stage(len(chosen))
+            fetched = self._fetch_pages(job, chosen)
+            if job.stop.is_set():
+                return
+            outcomes = {outcome.card_id: outcome for outcome in fetched.outcomes}
+
+            def came_to(card_id: str) -> str:
+                outcome = outcomes.get(card_id)
+                return "not read" if outcome is None else "nothing to extract" if outcome.nothing_to_extract else outcome.status
+
+            if flagged:
+                job.log(f"OpenCard had updated {len(flagged)} card(s) since we last read our page: "
+                        + ", ".join(f"{name} ({came_to(card_id)})" for card_id, name in flagged.items()), "warn")
+            s = self.overview()["summary"]
+            quiet = sum(outcome.nothing_to_extract for outcome in fetched.outcomes)
+            job.log(f"Check done: {s['notExtracted']} card(s) not extracted yet, {s['outOfDate']} out of date, {quiet} page(s) "
+                    "changed only outside the rates (nothing to extract). Extract rules when you're ready.",
+                    "warn" if s["outOfDate"] else "info")
         self._guarded(job, work)
 
     def _run_images(self, job: Job, chosen: list[dict], force: bool) -> None:
@@ -992,7 +1040,7 @@ class App:
                    fetch.Throttle(self.throttle_delay), force, emit, should_stop=job.stop.is_set, before_each=before)
 
     def _run_refresh(self, job: Job, chosen: list[dict], force: bool) -> None:
-        """Fetch the chosen cards, extract those whose page, model or prompt changed, then say where each stands.
+        """Fetch the chosen cards, extract those Out of date (extract.up_to_date), then say where each stands.
         Nothing is forced: on an unchanged page a model run would only risk rewording rules a person has decided on,
         and a calendar doesn't need one. A card whose page can't be had keeps its candidate, and the report says so. With
         the model server down the report still comes: of the cards that needed no model, and naming those that did. The
@@ -1007,8 +1055,7 @@ class App:
                 self._extract_rules(job, ready, force=False)
             except extract.ServerProblem as problem:
                 server_problem = problem
-                model = self.settings()["model"]
-                not_extracted = {c["id"] for c in ready if not self._extracted(c, state, model)}
+                not_extracted = {c["id"] for c in ready if not self._extracted(c, state)}
             self._add_quarter_rules(chosen, not_extracted)
             self._report_quarters(job, chosen, fetched, not_extracted)
             if server_problem:
@@ -1032,6 +1079,8 @@ class App:
 
     def _fetch_pages(self, job: Job, chosen: list[dict], full_read: bool = False) -> fetch.RunSummary:
         state = fetch.read_json(self.paths.state, {})
+        # while their pages are still the ones they were read from, so a menu change after this doesn't mark them
+        extract.note_readings(chosen, state, self.paths.cache, self.paths.candidates)
         names = {card["id"]: card["name"] for card in chosen}
 
         def before(url: str, sharing: list[dict]) -> None:

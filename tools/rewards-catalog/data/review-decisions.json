@@ -104,6 +104,14 @@
       "quote": "While your top 2 categories may change each billing cycle based on where your business spent the most, you will earn 4X points on the first $150,000 in combined purchases from these categories each calendar year (then 1X thereafter).",
       "rule": "4x on the top-spend category each billing cycle, from: dining, gas, transit, phone & internet (and others), up to $150,000 per year"
     },
+    "color": {
+      "color": "#D4AF37",
+      "decidedAt": "2026-12-07",
+      "decision": "accept",
+      "image": "https://icm.aexp-static.com/Internet/Acquisition/US_en/AppContent/OneSite/open/category/cardarts/business-gold.png",
+      "imageHash": "abcdba80febf7b4a50ffbb1820f1bffaf1cfae4f545105522dee6e919f6b2a90",
+      "proposed": "#D4AF37"
+    },
     "f8d8444e5dd3c4b7": {
       "decidedAt": "2026-11-14",
       "decision": "accept",

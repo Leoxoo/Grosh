@@ -281,16 +281,16 @@
     </div>
     <div class="tiles" id="tiles"></div>
     <div class="steps">
+      <button data-job="check:all" id="checkChanges" type="button" title="Fetches every card's page and the OpenCard records it updated, then marks the cards that need you. Extracts nothing.">Check for changes</button>
       <details class="menu">
         <summary>Fetch pages</summary>
         <div class="menu-list">
           <button data-job="fetch:missing" type="button">Pages not fetched yet<small>Cards never fetched, or whose text isn't in this checkout</small></button>
           <button data-job="fetch:retry" type="button">Retry the failed ones<small>Pages that failed or came back thin</small></button>
-          <button data-job="fetch:all" type="button">Every page<small>Fetches all of them again</small></button>
           <hr>
           <button data-job="images:missing" type="button">Note card images<small>Reads in full the pages fetched before their images were noted; their rules stay as they are</small></button>
           <hr>
-          <button data-job="opencard:all" type="button">OpenCard's rates<small>Reads every card's earning rates from opencardai.com, to compare with ours: about 4 minutes, and records read in the last day are kept</small></button>
+          <button data-job="opencard:all" type="button">OpenCard's rates<small>Reads from opencardai.com the earning rates it updated since we read them, to compare with ours (Check for changes does this too)</small></button>
         </div>
       </details>
       <div class="split">
@@ -298,10 +298,10 @@
         <details class="menu">
           <summary aria-label="More ways to extract"></summary>
           <div class="menu-list">
-            <button data-job="extract:pending" type="button">Cards that need it<small>New or changed pages, or a new model</small></button>
+            <button data-job="extract:pending" type="button">Cards that need it<small>Cards not extracted yet, and those out of date: the rates on their page changed</small></button>
             <button data-job="refresh:rotating" type="button">Refresh rotating cards<small>Fetches the cards with a rotating bonus, extracts the ones that changed, and says which quarters wait for review</small></button>
             <hr>
-            <button data-job="extract:all:force" type="button">Redo every card<small>Asks the model again about every card with a page</small></button>
+            <button data-job="extract:all:force" type="button">Redo every card<small>Asks the model again about every card with a page: to read them with a new model or prompt</small></button>
           </div>
         </details>
       </div>
@@ -336,6 +336,8 @@
         <option value="">All cards</option>
         <option value="nofetch">Not fetched / fetch problems</option>
         <option value="pending">Needs extracting</option>
+        <option value="outofdate">Out of date: the rates on its page changed</option>
+        <option value="opencardUpdated">OpenCard updated since we read its page</option>
         <option value="failed">Extraction failed</option>
         <option value="rules">Has rules</option>
         <option value="norules">Fetched, no rules</option>
@@ -707,7 +709,7 @@ async function loadOverview() {
   $("summary").textContent = `Extracting with ${data.settings.model}`;
   $("reviewSummary").textContent = `Only accepted rules are published: ${s.accept} accepted and ${s.reject} rejected so far. Open a card to review its rules.`;
   $("extractPending").textContent = s.pending ? `Extract ${s.pending} card${s.pending === 1 ? "" : "s"}` : "Extract rules";
-  $("extractPending").title = s.pending ? `Asks ${data.settings.model} about the ${s.pending} card(s) whose page, model or prompt changed` : "Every card with a page is up to date with this model";
+  $("extractPending").title = s.pending ? `Asks ${data.settings.model} about the ${s.pending} card(s) not extracted yet or out of date` : "Every card with a page is up to date: Redo every card reads them with a new model or prompt";
   const issuers = [...new Set(data.cards.map((c) => c.issuer))].sort();
   const current = $("issuer").value;
   $("issuer").replaceChildren(h("option", { value: "", text: "All issuers" }), ...issuers.map((i) => h("option", { value: i, text: i })));
@@ -727,12 +729,13 @@ function renderTiles() {
   fill($("tiles"),
     tile("", s.cards, "cards", "", `${s.fetched.toLocaleString()} with a saved page`),
     tile("nofetch", s.cards - s.fetched, "not fetched", "warn"),
-    tile("pending", s.pending, "need extracting", "warn"),
+    tile("pending", s.pending, "need extracting", "warn", s.outOfDate ? `${s.outOfDate.toLocaleString()} out of date` : null),
     tile("failed", s.failed, "failed to extract", "bad"),
     tile("review", s.waiting, s.waiting === 1 ? "rule to review" : "rules to review", "info"),
     tile("colors", s.colorsWaiting, s.colorsWaiting === 1 ? "color to review" : "colors to review", "info"),
     state.overview.opencard ? tile("opencard", s.opencardDiffers, s.opencardDiffers === 1 ? "card OpenCard reads differently" : "cards OpenCard reads differently", "warn",
-      `of ${state.overview.opencard.matched} it lists`) : null);
+      `of ${state.overview.opencard.matched} it lists`) : null,
+    state.overview.opencard ? tile("opencardUpdated", s.opencardUpdated, "OpenCard updated since we read the page", "warn", "Check for changes reads them") : null);
 }
 // The ticked cards' bar, over the table, and the count beside the filters.
 function renderTicked() {
@@ -751,6 +754,8 @@ function visibleCards() {
     switch (show) {
       case "nofetch": return !c.fetch.hasPage;
       case "pending": return c.pending;
+      case "outofdate": return c.outOfDate;
+      case "opencardUpdated": return !!c.opencardUpdated;
       case "failed": return ex && ex.status === "failed";
       case "rules": return ex && ex.rules > 0;
       case "norules": return c.fetch.hasPage && ex && ex.rules === 0;
@@ -779,12 +784,14 @@ function renderRows() {
         c.needsInfo ? h("span", { title: c.needsInfo }, chip("needs info: a decision from you", "warn")) : null)),
       h("td", {}, h("div", { class: "stack" },
         chip(f.status, fetchKind[f.status] ?? "warn"),
+        c.opencardUpdated ? h("span", { title: "OpenCard updated this card after we last read its page: the issuer may have changed it. Fetch it, or Check for changes." },
+          chip(`OpenCard updated ${c.opencardUpdated}`, "warn")) : null,
         h("span", { class: "small muted", text: f.status === "not-saved" ? "fetched before, but the text isn't in this checkout: fetch it again" : f.chars ? `${f.chars.toLocaleString()} characters${f.embedded ? " · from page data" : ""}` : "" }))),
       h("td", {}, ex ? h("div", { class: "stack" },
         h("span", {}, chip(ex.status, extractKind[ex.status] ?? ""), " ", ex.rules ? `${ex.rules} rule${ex.rules === 1 ? "" : "s"}` : "", ex.rejected ? ` · ${ex.rejected} rejected` : ""),
         h("span", { class: "small muted", text: ex.model ? `${ex.model} · prompt ${ex.promptVersion ?? "-"}` : "" }),
         ex.statsText ? h("span", { class: "small muted", text: ex.statsText }) : null,
-        c.pending ? chip("needs extracting with the chosen model", "warn") : null,
+        c.outOfDate ? h("span", { title: "The rates on its page changed since its rules were read: extract it again" }, chip("out of date", "warn")) : null,
         c.review ? (c.review.waiting ? chip(`${c.review.waiting} to review`, "info") : chip(`reviewed: ${c.review.accept} accepted`, "ok")) : null,
         ex.warnings && ex.warnings.length ? chip(`check: ${ex.warnings.length} thing${ex.warnings.length === 1 ? "" : "s"} to look at`, "warn") : null,
         c.opencard ? (c.opencard.differs ? chip(`OpenCard: ${c.opencard.differs} rate${c.opencard.differs === 1 ? "" : "s"} differ`, "warn")

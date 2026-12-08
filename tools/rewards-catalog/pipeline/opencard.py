@@ -2,7 +2,7 @@
 """OpenCard (opencardai.com) as a second opinion on our rules: fetch its public card records, match its cards to ours,
 and read its earning rates as rules, so the review can show where the two disagree and the benchmark can score it.
 
-    python3 tools/rewards-catalog/pipeline/opencard.py            # fetch every card's record (cached a day)
+    python3 tools/rewards-catalog/pipeline/opencard.py            # fetch the records OpenCard updated since we read them
     python3 tools/rewards-catalog/pipeline/opencard.py --force    # fetch them all again
 
 OpenCard's public card data is licensed CC BY 4.0 ("Data: OpenCard (opencardai.com), CC BY 4.0"). It is only compared
@@ -16,6 +16,7 @@ import json
 import re
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -24,16 +25,42 @@ import fetch  # noqa: E402
 
 ROOT = Path(__file__).parent.parent
 CACHE = ROOT / "cache" / "opencard"  # <their id>.json: each card's record as the API gave it
-INDEX = CACHE / "index.json"  # {"fetchedAt": …, "ids": [...]}
+INDEX = CACHE / "index.json"  # {"fetchedAt": …, "ids": [...], "lastmod": {their id: the sitemap's date}}
 ID_OVERRIDES = ROOT / "inputs" / "opencard-ids.json"  # our id → their id, or null for "they don't have it"
 ORIGIN = "https://opencardai.com"
 ATTRIBUTION = "Data: OpenCard (opencardai.com), CC BY 4.0"
 MAX_AGE_SECONDS = 24 * 3600  # "Please cache public API responses and keep request rates modest" (their developers page)
+_CARD_URL = re.compile(r"<url>\s*<loc>https://opencardai\.com/en/cards/([a-z0-9-]+)</loc>(.*?)</url>", re.S)
 
 
 def card_ids_from_sitemap(xml: str) -> list[str]:
     """Their card ids, from the card pages their sitemap lists (the API lists at most 50 cards and can't page)."""
     return sorted(set(re.findall(r"<loc>https://opencardai\.com/en/cards/([a-z0-9-]+)</loc>", xml)))
+
+
+def card_dates_from_sitemap(xml: str) -> dict[str, str]:
+    """Each card's date in their sitemap (`<lastmod>`), by their id. It is when OpenCard last updated the card's record
+    (its `last_updated`), so the sitemap alone says which records changed."""
+    return {card_id: found.group(1) for card_id, rest in _CARD_URL.findall(xml) if (found := re.search(r"<lastmod>([^<]+)</lastmod>", rest))}
+
+
+def _moment(text: object) -> datetime | None:
+    """A date or date and time as they write them ("2026-12-05", "2026-12-05T00:00:00.000Z", "2026-06-30T20:55:00.000-07:00"),
+    in UTC; a date alone is its midnight in UTC. None if it can't be read."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    try:
+        moment = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+
+
+def dated_after(lastmod: str, record: dict) -> bool:
+    """Whether the sitemap dates a card after the record we have of it: OpenCard updated it since we read it. A date
+    that can't be read says yes, so a record is never kept on a guess."""
+    listed, ours = _moment(lastmod), _moment(record.get("last_updated"))
+    return listed is None or ours is None or listed > ours
 
 
 def _get_text(url: str, throttle: fetch.Throttle, get=fetch.http_get) -> str:
@@ -46,25 +73,32 @@ def _get_text(url: str, throttle: fetch.Throttle, get=fetch.http_get) -> str:
 
 def fetch_all(force: bool = False, throttle: fetch.Throttle | None = None, now=time.time, cache: Path = CACHE,
               get=fetch.http_get, stopped=lambda: False, started=lambda total: None, done_one=lambda card_id, status, detail: None) -> dict:
-    """Fetch every card's record into `cache`, leaving those fetched in the last day unless `force`; `stopped` ends it
-    early, and `started` and `done_one` follow it (the page's job). Returns {"fetched": n, "kept": n, "failed": {id: why}}."""
+    """Fetch into `cache` the records of the cards their sitemap lists that OpenCard updated since we read them (the
+    sitemap's date is after the record's `last_updated`), and those we haven't read; every record with `force`. A card
+    the sitemap gives no date is read again after a day. `stopped` ends it early, and `started` and `done_one` follow it
+    (the page's job). Returns {"fetched": n, "kept": n, "failed": {id: why}, "updated": [ids whose record is new or
+    says OpenCard updated it]}."""
     throttle = throttle or fetch.Throttle()
     robots = fetch.Robots(get, throttle)
     if not robots.allowed(f"{ORIGIN}/api/public/cards/x"):
         raise OSError(robots.problems.get(ORIGIN) or "opencardai.com's robots.txt doesn't let us read its API")
-    ids = card_ids_from_sitemap(_get_text(f"{ORIGIN}/sitemap.xml", throttle, get))
+    sitemap = _get_text(f"{ORIGIN}/sitemap.xml", throttle, get)
+    ids, dates = card_ids_from_sitemap(sitemap), card_dates_from_sitemap(sitemap)
     if not ids:
         raise OSError("opencardai.com's sitemap lists no cards")
     started(len(ids))
-    done = {"fetched": 0, "kept": 0, "failed": {}}
+    done = {"fetched": 0, "kept": 0, "failed": {}, "updated": []}
     for card_id in ids:
         if stopped():
             break
         path = cache / f"{card_id}.json"
-        if not force and path.exists() and now() - path.stat().st_mtime < MAX_AGE_SECONDS:
-            done["kept"] += 1
-            done_one(card_id, "kept", "")
-            continue
+        before = fetch.read_json(path, None)
+        if not force and before is not None:
+            current = not dated_after(dates[card_id], before) if card_id in dates else now() - path.stat().st_mtime < MAX_AGE_SECONDS
+            if current:
+                done["kept"] += 1
+                done_one(card_id, "kept", "")
+                continue
         try:
             record = json.loads(_get_text(f"{ORIGIN}/api/public/cards/{card_id}", throttle, get))["card"]
         except (OSError, ValueError, KeyError, TypeError) as problem:
@@ -73,9 +107,30 @@ def fetch_all(force: bool = False, throttle: fetch.Throttle | None = None, now=t
             continue
         fetch.write_json(path, record)
         done["fetched"] += 1
-        done_one(card_id, "fetched", "")
-    fetch.write_json(cache / INDEX.name, {"fetchedAt": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now())), "ids": ids})
+        updated = before is None or record.get("last_updated") != before.get("last_updated")
+        if updated:
+            done["updated"].append(card_id)
+        done_one(card_id, "updated" if updated else "fetched", record.get("last_updated") or "")
+    fetch.write_json(cache / INDEX.name, {"fetchedAt": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now())), "ids": ids, "lastmod": dates})
     return done
+
+
+def updated_after(record: dict, read_at: str | None) -> str | None:
+    """The day OpenCard updated a card (its `last_updated`) when that was after we last asked for our own page for the card
+    (`read_at`, fetch.read_dates): a reason to read it again, as the issuer may have changed it. Both are compared as moments,
+    whatever their time zones; a date alone is its midnight in UTC. None when it wasn't, or the record has no date. A page
+    never asked for here (`read_at` None) counts as read before any update."""
+    updated = _moment(record.get("last_updated"))
+    if updated is None:
+        return None
+    read = _moment(read_at)
+    return updated.date().isoformat() if read is None or updated > read else None
+
+
+def summary_line(done: dict) -> str:
+    """What a fetch_all run did, in one line, with OpenCard's credit."""
+    return (f"OpenCard: {len(done['updated'])} updated, {done['fetched']} fetched, {done['kept']} unchanged, "
+            f"{len(done['failed'])} failed. {ATTRIBUTION}.")
 
 
 def load_records(cache: Path = CACHE) -> dict[str, dict]:
@@ -305,14 +360,14 @@ def side_by_side(record: dict, our_rules: list[dict]) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--force", action="store_true", help="fetch every record again, even those fetched today")
+    parser.add_argument("--force", action="store_true", help="fetch every record again, even those OpenCard hasn't updated")
     args = parser.parse_args(argv)
     try:
         done = fetch_all(force=args.force, done_one=lambda card_id, status, detail: print(f"{status:8} {card_id}  {detail}".rstrip(), flush=True))
     except OSError as problem:
         print(f"Couldn't read OpenCard: {problem}", file=sys.stderr)
         return 1
-    print(f"OpenCard: {done['fetched']} fetched, {done['kept']} kept from today, {len(done['failed'])} failed. {ATTRIBUTION}.")
+    print(summary_line(done))
     return 1 if done["failed"] else 0
 
 
