@@ -71,7 +71,12 @@ struct MonthGraphChart: View {
             AxisMarks(values: labeledDays.map { graph.position(of: $0) }) { value in
                 AxisGridLine()
                 AxisValueLabel(anchor: .top) {
-                    Text(labeledDays[value.index].day, format: .number)
+                    let day = labeledDays[value.index]
+                    if graph.span.labelsMonths {
+                        Text(day.date(), format: .dateTime.month(.abbreviated))
+                    } else {
+                        Text(day.day, format: .number)
+                    }
                 }
             }
         }
@@ -136,9 +141,9 @@ struct MonthGraphChart: View {
         PointMark(x: .value(Strings.Common.day, graph.position(of: selection)), y: .value(Strings.Common.total, Double(total.cents)))
     }
 
-    /// The days named along the bottom: every seventh day from the 1st.
+    /// The days named along the bottom (``GraphSpan/labeledDays``).
     private var labeledDays: [CalendarDay] {
-        stride(from: 1, through: graph.span.dayCount, by: 7).map { graph.span.day($0) }
+        graph.span.labeledDays
     }
 
     /// From zero, or below it when refunds take Spent under zero, to the highest total of any line, and at least one
