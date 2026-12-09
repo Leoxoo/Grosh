@@ -106,6 +106,7 @@ private struct TransactionListContent: View {
                 }
             }
 
+            NonExactMatchesSection(listing: listing, showsNonExact: $showsNonExact)
             TransactionTopMatchesSection(transactions: listing.topMatches) { row($0, in: listing, showsDay: true) }
             switch grouping {
             case .day:
@@ -141,7 +142,7 @@ private struct TransactionListContent: View {
                 }
                 .hiddenWhileSearching(filter)
                 if filter.isOn {
-                    FilterSummary(filter: $filter, listing: listing, showsNonExact: $showsNonExact)
+                    FilterSummary(filter: $filter, listing: listing)
                 } else {
                     PeriodSummaryView(
                         summary: PeriodSummary(of: listing.selected, in: period, today: today), period: period

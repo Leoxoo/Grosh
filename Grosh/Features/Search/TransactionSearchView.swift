@@ -20,6 +20,7 @@ struct TransactionSearchView: View {
         let isFinding = filter.isSearching && !search.hasFinished(filter.searchText)
 
         List {
+            NonExactMatchesSection(listing: listing, showsNonExact: $showsNonExact)
             TransactionTopMatchesSection(transactions: listing.topMatches) { transaction in
                 NavigationLink {
                     TransactionDetailView(transaction: transaction)
@@ -42,7 +43,7 @@ struct TransactionSearchView: View {
         // A bar rather than an inset, so the results scrolling under it fade as they do under the system bar.
         .safeAreaBar(edge: .top, spacing: 0) {
             if !results.isEmpty {
-                FilterSummary(filter: $filter, listing: listing, showsNonExact: $showsNonExact)
+                FilterSummary(filter: $filter, listing: listing)
                     .padding(.vertical, 8)
             }
         }
