@@ -81,15 +81,17 @@ final class TransactionSearch {
         }
     }
 
-    /// Searches every transaction for `text` away from the screen, after a short pause in case more is typed, unless
-    /// the task it runs in is cancelled first.
+    /// How long typing pauses before what was typed is searched. Letters typed quickly come closer together than this, so
+    /// only the text typed before a pause is searched, not each letter on the way to it.
+    static let pause = Duration.milliseconds(250)
+
+    /// Searches every transaction for `text` away from the screen, after a ``pause`` in case more is typed, unless the
+    /// task it runs in is cancelled first.
     func search(_ text: String) async {
         self.text = text
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        if found != nil {
-            try? await Task.sleep(for: .milliseconds(50))
-            guard !Task.isCancelled else { return }
-        }
+        try? await Task.sleep(for: Self.pause)
+        guard !Task.isCancelled else { return }
         let indexed = await indexed().value
         let hits = await Self.hits(in: indexed.index, for: text)
         guard !Task.isCancelled, self.text == text else { return }
