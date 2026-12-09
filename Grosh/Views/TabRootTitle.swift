@@ -12,6 +12,10 @@ final class TabRootScroll {
 
     var offset: CGFloat = 0
 
+    /// Whether the header rises with the scroll now. A screen turns it off while something else, such as a search
+    /// field, has taken the title's place, so there is no title for the header to rise into.
+    var rises = true
+
     /// Where the bar's leading item, the title and what takes its place once risen, starts on the screen; nil until
     /// the bar has been laid out, and on Mac, where the title isn't in the bar.
     var titleMinX: CGFloat?
@@ -22,7 +26,7 @@ final class TabRootScroll {
     }
 
     /// How much shorter the header is now: what it has risen, up to ``rise``.
-    var shortening: CGFloat { shortensHeader ? progress * rise : 0 }
+    var shortening: CGFloat { shortensHeader && rises ? progress * rise : 0 }
 
     /// From 0 with the list at its top to 1 once it has scrolled ``rise``.
     var progress: CGFloat { min(1, max(0, offset / rise)) }

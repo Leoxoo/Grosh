@@ -94,7 +94,7 @@ private struct TransactionListContent: View {
                 Section {
                     NoMatchingTransactionsView(filter: filter)
                 }
-            } else if shown.isEmpty && scheduled.isEmpty {
+            } else if shown.isEmpty && scheduled.isEmpty && !filter.isOn {
                 Section {
                     ContentUnavailableView(
                         Strings.Common.noTransactions,
@@ -159,6 +159,13 @@ private struct TransactionListContent: View {
         )
         .onChange(of: isSearchPresented) {
             if isSearchPresented { search.prepare() }
+        }
+        .onChange(of: filter.isSearching) {
+            // The list starts over at its top (`.id` above), so the header goes back to its place too, and stays there
+            // while searching: the search field has taken the title's place, and a header risen under it would hide
+            // the results' summary.
+            scroll.offset = 0
+            scroll.rises = !filter.isSearching
         }
         .onChange(of: listing.selection) {
             // A wallet with a shorter history may not reach back to the period being shown.
