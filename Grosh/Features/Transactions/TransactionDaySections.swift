@@ -3,7 +3,8 @@ import SwiftUI
 /// Transactions by day, newest day first. Each day is one card: its date and net total lead that day's transactions,
 /// on the card with them. The Transactions tab's list and search results use it. `row` draws each transaction.
 /// Future's Scheduled rows fall on their days after that day's transactions, and each opens its Recurring transaction.
-/// Use inside a `List`.
+/// The newest days are drawn first and more as the list is scrolled to the last of them (``DrawnDays``). Use inside a
+/// `List`.
 struct TransactionDaySections<Row: View>: View {
     let transactions: [Transaction]
     /// Future's Scheduled rows: occurrences not yet made into transactions.
@@ -16,12 +17,20 @@ struct TransactionDaySections<Row: View>: View {
     var showsWalletIcon = true
     @ViewBuilder let row: (Transaction) -> Row
 
+    @State private var drawn = DrawnDays()
+
     var body: some View {
-        ForEach(TransactionDay.days(of: transactions, scheduled: scheduled)) { day in
+        let days = TransactionDay.days(of: transactions, scheduled: scheduled)
+        let dates = days.map(\.day)
+        let shown = days.prefix(drawn.count(of: dates))
+        ForEach(shown) { day in
             let count = day.transactions.count + day.scheduled.count + 1
             Section {
                 TransactionDayHeader(day: day, listed: listed)
                     .groupedRow(GroupPosition(index: 0, count: count))
+                    .onAppear {
+                        if day.id == shown.last?.id && shown.count < days.count { drawn.drawMore(of: dates) }
+                    }
                 GroupedForEach(day.transactions, rowsBefore: 1, rowsInSection: count, isSelected: isSelected) { row($0) }
                 GroupedForEach(day.scheduled, rowsBefore: day.transactions.count + 1, rowsInSection: count) { occurrence in
                     NavigationLink {
