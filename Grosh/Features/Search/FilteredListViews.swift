@@ -75,8 +75,8 @@ struct FilterSummary: View {
 }
 
 /// While search found more by a typo, a short name or a related word than what was typed, Show non-exact matches lists
-/// those too. It starts on; turned off, the list holds only what was typed, by day. The list's first section, so it
-/// scrolls away with the results rather than staying over them.
+/// those too. It starts on; turned off, the list holds only what was typed, by day, and nothing when nothing holds it.
+/// The list's first section, so it scrolls away with the results rather than staying over them.
 struct NonExactMatchesSection: View {
     let listing: TransactionListing
     @Binding var showsNonExact: Bool
@@ -86,7 +86,12 @@ struct NonExactMatchesSection: View {
             Section {
                 Toggle(isOn: $showsNonExact) {
                     Text(Strings.Search.showNonExact)
-                    Text(Strings.Search.nonExactMore(listing.nonExactMatches))
+                    // Nothing holds what was typed: turned on, the list is all non-exact matches; off, it's empty.
+                    let noneExact = showsNonExact
+                        ? listing.transactions.count == listing.nonExactMatches : listing.transactions.isEmpty
+                    Text(noneExact
+                        ? Strings.Search.nonExactAll(listing.nonExactMatches)
+                        : Strings.Search.nonExactMore(listing.nonExactMatches))
                 }
             }
         }

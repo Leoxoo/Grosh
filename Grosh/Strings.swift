@@ -907,6 +907,9 @@ nonisolated enum Strings {
         static func nonExactMore(_ count: Int) -> LocalizedStringResource {
             "\(count) more from typos, short names and related words"
         }
+        static func nonExactAll(_ count: Int) -> LocalizedStringResource {
+            "All \(count) from typos, short names and related words"
+        }
         static let tryChangingFilters: LocalizedStringResource = "Try changing the filters."
         static let cardTotalFooter: LocalizedStringResource = "The list's header shows the Card's total for the period."
         static let dateRange: LocalizedStringResource = "Date Range"

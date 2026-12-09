@@ -18,8 +18,8 @@ struct TransactionListing {
     /// and the list by day already shows them all, and only when they are not the first ones by day anyway.
     let topMatches: [Transaction]
     /// While searching, how many more transactions a typo, a short name or a related word found beyond those holding
-    /// what was typed: the ones Show non-exact matches lists too. 0 when none holds what was typed, since the
-    /// non-exact matches are then all the list has and show anyway.
+    /// what was typed: the ones Show non-exact matches lists too. Counted when none holds what was typed too, so
+    /// the switch says the list is all non-exact matches, and turned off, lists nothing.
     let nonExactMatches: Int
     /// What each row, day and category shows and the total adds up: what the Card was charged with a Card filter on,
     /// so the total is the Card's to check against the bank's app; in the Total's period, where the money paid back
@@ -62,8 +62,8 @@ struct TransactionListing {
     /// Search's list from `all`, every transaction outside Recently Deleted: all time and every wallet, archived
     /// ones included, narrowed by the search text and the filters. It lists nothing until one of them is on.
     /// `found` is what searching every transaction found for the search text, worked out away from the screen
-    /// (``TransactionSearch``); without it, the search runs here. Without `showsNonExact`, the non-exact matches are
-    /// listed only when nothing holds what was typed.
+    /// (``TransactionSearch``); without it, the search runs here. Without `showsNonExact`, it lists only the
+    /// transactions holding what was typed, none if none does.
     static func search(
         _ all: [Transaction], filter: TransactionFilter, found: [SearchHit]? = nil, showsNonExact: Bool = true
     ) -> TransactionListing {
@@ -99,8 +99,8 @@ struct TransactionListing {
                 let matching = all.matching(filter, among: hits)
                 let exactIDs = Set(hits.lazy.filter { $0.match == .exact }.map(\.id))
                 let exact = matching.filter { exactIDs.contains($0.persistentModelID) }
-                nonExactMatches = exact.isEmpty ? 0 : matching.count - exact.count
-                if showsNonExact || exact.isEmpty {
+                nonExactMatches = matching.count - exact.count
+                if showsNonExact {
                     transactions = matching
                     topMatches = Self.topMatches(of: hits, among: transactions)
                 } else {

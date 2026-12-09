@@ -90,6 +90,8 @@ private struct TransactionListContent: View {
         let highlighted = isSelecting ? chosen : Set([selectedTransaction].compactMap { $0 })
 
         list {
+            // First, so turned off with nothing holding what was typed, it stays above the empty list to turn back on.
+            NonExactMatchesSection(listing: listing, showsNonExact: $showsNonExact)
             if shown.isEmpty && filter.isOn && !isFinding {
                 Section {
                     NoMatchingTransactionsView(filter: filter)
@@ -106,7 +108,6 @@ private struct TransactionListContent: View {
                 }
             }
 
-            NonExactMatchesSection(listing: listing, showsNonExact: $showsNonExact)
             TransactionTopMatchesSection(transactions: listing.topMatches) { row($0, in: listing, showsDay: true) }
             switch grouping {
             case .day:

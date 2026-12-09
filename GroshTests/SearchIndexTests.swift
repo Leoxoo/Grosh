@@ -138,17 +138,19 @@ struct SearchIndexTests {
         #expect(everything.nonExactMatches == 1)
     }
 
-    @Test func listsNonExactMatchesAnywayWhenNothingHoldsWhatWasTyped() throws {
+    @Test func offersNonExactMatchesWhenNothingHoldsWhatWasTyped() throws {
         let all = [record("headphones")]
         try context.save()
         let found = SearchIndex(SearchDocument.of(all)).hits(for: "headphnes")
+        let filter = TransactionFilter(searchText: "headphnes")
 
-        let listing = TransactionListing.search(
-            all, filter: TransactionFilter(searchText: "headphnes"), found: found, showsNonExact: false
-        )
+        let typed = TransactionListing.search(all, filter: filter, found: found, showsNonExact: false)
+        let everything = TransactionListing.search(all, filter: filter, found: found)
 
-        #expect(listing.transactions.map(\.note) == ["headphones"])
-        #expect(listing.nonExactMatches == 0)
+        #expect(typed.transactions.isEmpty)
+        #expect(typed.nonExactMatches == 1)
+        #expect(everything.transactions.map(\.note) == ["headphones"])
+        #expect(everything.nonExactMatches == 1)
     }
 
     @Test func keepsInStepWithChangesAndRemovals() throws {
