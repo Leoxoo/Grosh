@@ -4,11 +4,12 @@ import Observation
 import SwiftData
 
 /// Search across every transaction outside Recently Deleted of one model context, run away from the screen so typing
-/// never waits for it. The Transactions tab's search and Search share it.
+/// never waits for it. Search (``TransactionSearchView``), opened from Home and from the Transactions tab, reads it.
 ///
 /// Its ``SearchIndex`` is read from the store in the background the first time a search asks, then kept in step with
 /// each save of the context: a transaction saved, moved to Recently Deleted or removed has its own entry changed, and
-/// a rename of a category that transactions are found by reads them all again, in the background too. A search field binds to it through ``searching(_:)``.
+/// a rename of a category that transactions are found by reads them all again, in the background too. A search field
+/// binds to it through ``searching(_:)``.
 ///
 /// Words close in meaning are read in the device's languages and those the notes are written in (``SearchLanguages``).
 /// With Search with Apple Intelligence on, each search lists what it finds at once, then asks Apple Intelligence for
