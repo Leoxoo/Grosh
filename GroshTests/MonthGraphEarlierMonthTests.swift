@@ -75,6 +75,20 @@ struct MonthGraphEarlierMonthTests {
         #expect(try store.strip() == [.month(month(2026, 8)), .month(month(2026, 9)), .month(month(2026, 10))])
     }
 
+    /// The earliest transaction is a payback into Cash of an Expense from a wallet the Total leaves out, archived or
+    /// kept out of it: the Total counts the payback, so it starts the strip in July. The store reads the Expense's
+    /// wallet for this, which iOS 26.4's can do only one `?.` at a time.
+    @Test(arguments: [true, false])
+    func aPaybackOfAnExpenseFromAWalletLeftOutOfTheTotalStartsTheStrip(archived: Bool) throws {
+        let cash = context.addWallet("Cash")
+        let leftOut = context.addWallet("Brokerage", includeInTotal: archived)
+        let dinner = try store.record(-60_00, "Restaurants", on: day(2026, 8, 10), in: leftOut)
+        try context.payBack(20_00, on: day(2026, 7, 28), to: dinner, into: cash)
+        leftOut.isArchived = archived
+
+        #expect(try store.strip() == [7, 8, 9, 10].map { .month(month(2026, $0)) })
+    }
+
     /// The Total is labelled in dollars, Checking's currency, so the older euro wallet's transactions count on neither
     /// card: the strip starts in September, with Checking's first, as the Report's does. There are more of them than the
     /// earliest transactions Home reads, so they would hide September's if the store read them too.
