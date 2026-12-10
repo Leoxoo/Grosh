@@ -48,6 +48,7 @@ run() {
         shift
     done
     said=$(cd "$in" && env PATH="$here/fakes:$PATH" TMPDIR="$work/tmp" FAKE_CALLS="$in/calls" FAKE_ROOT="$in" GROSH_CRASH_REPORTS="$work/none" \
+        GROSH_CHECK_DERIVED_DATA="$work/derived" \
         ${settings[@]+"${settings[@]}"} "$in/tools/check" "$@" 2>&1)
     status=$?
     said=$(printf '%s\n' "$said" | sed -E 's/ in [0-9]+s/ in Ns/')
@@ -123,6 +124,8 @@ passing() {
     prints_lines 3
     called "xcodebuild -project Grosh.xcodeproj -scheme Grosh -testPlan Grosh -destination platform=iOS Simulator,id=PRO-UDID"
     called "-collect-test-diagnostics never -only-testing:GroshTests test"
+    # Its own build folder, one per checkout, not the one Xcode builds the app into for a device.
+    called "-derivedDataPath $work/derived/GroshCheck-$(printf '%s' "$repo" | shasum | cut -c1-12) "
     never_called "GROSH_BENCHMARK"
     never_called "simctl bootstatus"
     called_like "^check-logs --since [0-9]+ --device PRO-UDID$"

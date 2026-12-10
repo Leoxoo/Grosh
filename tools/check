@@ -11,8 +11,10 @@
 # 2 the build failed or the tests could not run; 3 xcodebuild is not installed, so nothing ran; 64 bad arguments.
 #
 # The full xcodebuild log and the .xcresult bundle go to $GROSH_CHECK_RESULT_DIR when it is set, otherwise to a new
-# temporary folder. Runs on one Mac take turns: a run started while another is going waits for it, and says so. A
-# simulator that is down is booted for the run, and shut down again once tools/check-logs has read its log.
+# temporary folder. The build goes to a folder of its own for each checkout, GroshCheck-<hash of the checkout's path>,
+# in $GROSH_CHECK_DERIVED_DATA when it is set, otherwise in ~/Library/Developer/Xcode/DerivedData. Runs on one Mac take
+# turns: a run started while another is going waits for it, and says so. A simulator that is down is booted for the
+# run, and shut down again once tools/check-logs has read its log.
 
 set -u -o pipefail
 
@@ -193,8 +195,13 @@ fi
 rm -rf "$bundle"
 since=$(date +%s)
 started=$SECONDS
+# Its own build folder, one per checkout: in the DerivedData that Xcode builds into, a build Xcode made (running Grosh
+# on a phone, say) can leave xcodebuild sure the app is up to date when it is not, and the tests then run the app as it
+# was before the latest changes.
+derived=${GROSH_CHECK_DERIVED_DATA:-$HOME/Library/Developer/Xcode/DerivedData}/GroshCheck-$(printf '%s' "$root" | shasum | cut -c1-12)
 xcodebuild -project Grosh.xcodeproj -scheme Grosh -testPlan Grosh \
     -destination "platform=iOS Simulator,id=$udid" -resultBundlePath "$bundle" \
+    -derivedDataPath "$derived" \
     -collect-test-diagnostics never "${tests[@]}" test >"$log" 2>&1 &
 xcodebuild_pid=$!
 wait "$xcodebuild_pid"

@@ -55,6 +55,8 @@ The outcome comes from the result bundle, through `xcrun xcresulttool`, not from
 
 Each run makes a new temporary folder, `$TMPDIR/grosh-check.XXXXXX`. When `GROSH_CHECK_RESULT_DIR` is set, the results go to that folder instead, which may already exist. CI makes it, and uploads it when a check fails. A run replaces the `Grosh.xcresult` and `xcodebuild.log` that an earlier run left there.
 
+The build goes to `~/Library/Developer/Xcode/DerivedData/GroshCheck-<hash>`, the hash of the checkout's path, so each worktree has its own, and not to the `Grosh-…` folder that Xcode builds into. `GROSH_CHECK_DERIVED_DATA` puts it in another folder. Sharing it with Xcode, after Grosh was run on a phone from Xcode, left xcodebuild sure the app was up to date: for an evening the tests passed against the app as it was before the latest changes. The first run in a new worktree builds everything, which takes a few minutes; later runs build only what changed.
+
 ## Simulator
 
 tools/check uses an available iPhone 17 Pro, otherwise the first available iPhone, on the newest iOS that is at least the app's deployment target. The first line it prints names the simulator. A simulator that is down is booted for the run and shut down again after it; one that was booted stays booted.
