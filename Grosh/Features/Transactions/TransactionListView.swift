@@ -5,8 +5,8 @@ import SwiftUI
 /// period's Opening and Ending balances or, while a search or filter is on, the count and total of what matches. The
 /// list then holds the transactions by day, newest first, or by category. Future also lists the Scheduled rows of
 /// Recurring transactions still to come, by day. The "…" menu picks the time range and the grouping, and selects
-/// transactions to delete. The Search button opens a field that narrows what is listed, and so do the filters: grouped,
-/// selected and summed are the matching transactions only.
+/// transactions to delete. The filters narrow what is listed: grouped, selected and summed are the matching transactions
+/// only. The Search button opens Search, as Home's does, which looks across every wallet and all time.
 struct TransactionListView: View {
     /// The transaction whose detail is showing.
     @Binding var selectedTransaction: Transaction?
@@ -25,7 +25,6 @@ private struct TransactionListContent: View {
     @Binding var selectedTransaction: Transaction?
 
     @NotDeletedTransactions private var transactions: [Transaction]
-    @Environment(\.modelContext) private var context
     /// The Wallet selector's balances, from the saved month totals.
     @SavedWalletBalances private var balances
     @Query private var recurringTransactions: [RecurringTransaction]
@@ -40,11 +39,9 @@ private struct TransactionListContent: View {
     @State private var period: Period
     /// Whether the period's transactions are grouped by day or by category, chosen in the "…" menu.
     @State private var grouping = TransactionGrouping.day
-    /// Search text and filters. Searching looks across all time and every wallet; filters narrow the period.
+    /// The filters, which narrow the period. Search, which looks across all time and every wallet, is a screen of its
+    /// own (``TransactionSearchView``).
     @State private var filter = TransactionFilter()
-    /// Whether the search field is open, which the toolbar's Search button turns on.
-    @State private var isSearchPresented = false
-    @State private var showsNonExact = true
     /// How far the list has scrolled from its top, which the title fades with and the header rises with.
     /// Rises far enough that the Total reaches the middle of the bar's row, where the bar shows it in its place.
     @State private var scroll = TabRootScroll(rise: 63, shortensHeader: true)
@@ -68,19 +65,15 @@ private struct TransactionListContent: View {
     }
 
     var body: some View {
-        let search = TransactionSearch.of(context)
         let listing = TransactionListing(
-            transactions, ledger: $transactions, showing: walletSelection, on: period.days(today: today), filter: filter,
-            found: filter.isSearching ? search.hits(for: filter.searchText) ?? [] : nil, showsNonExact: showsNonExact
+            ledger: $transactions, showing: walletSelection, on: period.days(today: today), filter: filter
         )
         let shown = listing.transactions
-        // While the first results of a search are on their way, its No Results stays hidden.
-        let isFinding = filter.isSearching && !search.hasFinished(filter.searchText)
         let periods = strip(for: listing.selected)
         // Both places the Wallet selector shows, under the title and in the bar once the header has risen, show the
         // balances read here once.
         let walletSelector = WalletSelector(selection: $walletSelection, balances: balances, fillsWidth: false)
-        // Future's Scheduled rows are listed by day, and only while nothing is searched, filtered or being selected.
+        // Future's Scheduled rows are listed by day, and only while nothing is filtered or being selected.
         let scheduled: [ScheduledOccurrence] = period == .future && grouping == .day && !filter.isOn && !isSelecting
             ? schedules.value(for: AsSaved(recurringTransactions, saves: saves)) {
                 RecurringSchedules(recurringTransactions)
@@ -90,9 +83,7 @@ private struct TransactionListContent: View {
         let highlighted = isSelecting ? chosen : Set([selectedTransaction].compactMap { $0 })
 
         list {
-            // First, so turned off with nothing holding what was typed, it stays above the empty list to turn back on.
-            NonExactMatchesSection(listing: listing, showsNonExact: $showsNonExact)
-            if shown.isEmpty && filter.isOn && !isFinding {
+            if shown.isEmpty && filter.isOn {
                 Section {
                     NoMatchingTransactionsView(filter: filter)
                 }
@@ -126,9 +117,6 @@ private struct TransactionListContent: View {
                 }
             }
         }
-        // The matches start at the top, and the period's list again once the search is cleared. Only the list starts
-        // over: the header with the period strip, below, keeps its place.
-        .id(filter.isSearching)
         .roundedSectionsListStyle()
         .tracksTabRootScroll(scroll)
         // A bar rather than an inset, so the content scrolling under it fades as it does under the system bar.
@@ -140,7 +128,6 @@ private struct TransactionListContent: View {
                         .hiddenOnceRisen(scroll)
                     PeriodStrip(periods: periods, selection: $period, current: currentPeriod, today: today)
                 }
-                .hiddenWhileSearching(filter)
                 if filter.isOn {
                     FilterSummary(filter: $filter, listing: listing)
                 } else {
@@ -151,21 +138,6 @@ private struct TransactionListContent: View {
             }
             .padding(.vertical, 8)
             .risingWithTabRootTitle(scroll)
-        }
-        // Each change typed is searched away from the screen, after a short pause while more is typed
-        // (``TransactionSearch``).
-        .searchBehindButton(
-            text: search.searching($filter.searchText), isOpen: $isSearchPresented, prompt: Strings.Common.searchPrompt
-        )
-        .onChange(of: isSearchPresented) {
-            if isSearchPresented { search.prepare() }
-        }
-        .onChange(of: filter.isSearching) {
-            // The list starts over at its top (`.id` above), so the header goes back to its place too, and stays there
-            // while searching: the search field has taken the title's place, and a header risen under it would hide
-            // the results' summary.
-            scroll.offset = 0
-            scroll.rises = !filter.isSearching
         }
         .onChange(of: listing.selection) {
             // A wallet with a shorter history may not reach back to the period being shown.
@@ -183,7 +155,7 @@ private struct TransactionListContent: View {
         }
         .toolbar {
             if !isSelecting {
-                SearchButton(isOpen: $isSearchPresented)
+                TransactionSearchButton()
                 ToolbarItem(placement: .primaryAction) {
                     TransactionsMenu(
                         walletSelection: walletSelection, timeRange: $timeRange, grouping: $grouping,

@@ -1,16 +1,22 @@
 import Foundation
+import NaturalLanguage
 import SwiftData
 import Testing
 @testable import Grosh
 
 /// How well search answers the golden set's questions (``SearchGoldenSet``): it finds every transaction someone is
-/// looking for, ranks the best ones first (NDCG at 10), and never finds less than searching each transaction's texts
-/// as typed did.
+/// looking for, ranks the best ones first (NDCG at 10), keeps what answers nothing out (precision), and never finds
+/// less than searching each transaction's texts as typed did, even with Show non-exact matches off.
 @MainActor
 @Suite(.namedInTheLog)
 struct SearchQualityTests {
     /// The mean NDCG@10 over the questions that search has to keep reaching. Raise it as search gets better.
     static let leastMeanNDCG = 0.95
+    /// The least mean share of the first results that answer the question, as many as it has answers. Raise it as
+    /// search gets better.
+    static let leastMeanPrecisionAtAnswers = 0.97
+    /// The least mean share of all a question's results that answer it. Raise it as search gets better.
+    static let leastMeanPrecision = 0.95
 
     private let golden: SearchGoldenSet
     private let index: SearchIndex
@@ -21,7 +27,13 @@ struct SearchQualityTests {
     }
 
     private func keys(_ text: String) -> [String] {
-        index.hits(for: text, related: EnglishRelatedWords.shared).compactMap { golden.keys[$0.id] }
+        index.hits(for: text, related: EmbeddingRelatedWords.of(.english)).compactMap { golden.keys[$0.id] }
+    }
+
+    /// What `text` finds as typed: what Show non-exact matches turned off lists.
+    private func keysAsTyped(_ text: String) -> Set<String> {
+        Set(index.hits(for: text, related: EmbeddingRelatedWords.of(.english)).filter { $0.match == .exact }
+            .compactMap { golden.keys[$0.id] })
     }
 
     /// Discounted cumulative gain of `grades` in the order given, over the first 10.
@@ -72,16 +84,42 @@ struct SearchQualityTests {
         #expect(mean >= Self.leastMeanNDCG, "\(report)")
     }
 
-    /// What searching each transaction's note, With, category and Card name as typed (case and accents aside), or its
-    /// amount, found before the index: the index finds all of it and maybe more.
+    @Test func keepsWhatAnswersNothingOut() {
+        var atAnswers: [Double] = []
+        var overall: [Double] = []
+        var report = ""
+        for question in SearchGoldenSet.questions {
+            let found = keys(question.text)
+            let answering = { (keys: ArraySlice<String>) in
+                keys.isEmpty ? 1 : Double(keys.filter { question.answers[$0] != nil }.count) / Double(keys.count)
+            }
+            atAnswers.append(answering(found.prefix(question.answers.count)))
+            overall.append(answering(found[...]))
+            let unrelated = found.filter { question.answers[$0] == nil }
+            if !unrelated.isEmpty { report += "  \"\(question.text)\" also finds \(unrelated.prefix(6))\n" }
+        }
+        let meanAtAnswers = atAnswers.reduce(0, +) / Double(atAnswers.count)
+        let mean = overall.reduce(0, +) / Double(overall.count)
+        report = String(format: "SEARCH precision at answers %.3f, overall %.3f\n", meanAtAnswers, mean) + report
+        print(report)
+        #expect(meanAtAnswers >= Self.leastMeanPrecisionAtAnswers, "\(report)")
+        #expect(mean >= Self.leastMeanPrecision, "\(report)")
+    }
+
+    /// What searching each transaction's note, Event and category as typed (case and accents aside), or its
+    /// amount, found before the index, text shorter than ``SearchIndex/shortestReadLoosely`` only at the start of a
+    /// word: the index finds all of it and maybe more.
     private func foundAsTyped(_ text: String) -> Set<String> {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let term = SearchText.folded(query)
         let amount = AmountQuery(query)
+        func holds(_ text: String?) -> Bool {
+            guard let text, text.localizedStandardContains(query) else { return false }
+            return term.count >= SearchIndex.shortestReadLoosely
+                || SearchText.placement(of: term, in: SearchText.folded(text)) >= SearchText.wordStart
+        }
         return Set(golden.transactions.filter { transaction in
-            transaction.note.localizedStandardContains(query)
-                || transaction.withName.localizedStandardContains(query)
-                || transaction.category?.name.localizedStandardContains(query) == true
-                || transaction.card?.name.localizedStandardContains(query) == true
+            holds(transaction.note) || holds(transaction.eventName) || holds(transaction.category?.name)
                 || amount?.matches(cents: transaction.amountCents) == true
         }.compactMap { golden.keys[$0.persistentModelID] })
     }
@@ -94,6 +132,8 @@ struct SearchQualityTests {
         for text in SearchGoldenSet.questions.map(\.text) + extra {
             let missing = foundAsTyped(text).subtracting(keys(text))
             #expect(missing.isEmpty, "\"\(text)\" no longer finds \(missing.sorted())")
+            let hidden = foundAsTyped(text).subtracting(keysAsTyped(text))
+            #expect(hidden.isEmpty, "\"\(text)\" with Show non-exact matches off no longer lists \(hidden.sorted())")
         }
     }
 }

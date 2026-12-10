@@ -2,8 +2,8 @@ import SwiftData
 
 /// What a transaction list shows for a wallet selection and a ``TransactionFilter``: the transactions it lists, which
 /// amount every row, day and category shows and the total over them adds up (``ListedAmount``), and whether the rows
-/// come from more than one wallet. The Transactions tab's list, its search and Search all list through it, so the
-/// rows, the day totals and the total of what matches always count the same way.
+/// come from more than one wallet. The Transactions tab's list and Search both list through it, so the rows, the day
+/// totals and the total of what matches always count the same way.
 struct TransactionListing {
     /// The wallet or Total the list shows: the wallet filter's wallet when one is set, otherwise the one selected.
     let selection: WalletSelection
@@ -17,6 +17,9 @@ struct TransactionListing {
     /// what was typed: the ones Show non-exact matches lists too. Counted when none holds what was typed too, so the
     /// switch shows then as well, and turned off, lists nothing.
     let nonExactMatches: Int
+    /// While searching, where what was typed was found in each transaction whose row doesn't show it, the Event
+    /// (``SearchHit/foundIn``), for the row to say.
+    let foundIn: [PersistentIdentifier: SearchField]
     /// What each row, day and category shows and the total adds up: what the Card was charged with a Card filter on,
     /// so the total is the Card's to check against the bank's app; in the Total's period, where the money paid back
     /// into other wallets is left out, each Expense's net less it (ADR-0010); otherwise each one's net.
@@ -28,24 +31,13 @@ struct TransactionListing {
     /// What the listed transactions come to, as ``listed``: the total a searched or filtered list shows.
     var total: Money { transactions.total(listed) }
 
-    /// The Transactions tab's list of `selection` on `days`, the period shown, from `all` (every transaction outside
-    /// Recently Deleted) and `ledger`, their ledger entries. Searching looks across all time and every wallet,
-    /// archived ones included, and finds the money paid back into other wallets too; otherwise the list holds the
-    /// matching ones among the selection's transactions in the period, the Total leaving out those paybacks, as each
-    /// Expense shows them in its net (ADR-0010).
-    init(
-        _ all: [Transaction], ledger: [LedgerEntry], showing selection: WalletSelection, on days: DayRange,
-        filter: TransactionFilter, found: [SearchHit]? = nil, showsNonExact: Bool = true
-    ) {
+    /// The Transactions tab's list of `selection` on `days`, the period shown, from `ledger`, the ledger entries of
+    /// every transaction outside Recently Deleted: the ones among the selection's transactions in the period that pass
+    /// `filter`, the Total leaving out the money paid back into other wallets, as each Expense shows it in its net
+    /// (ADR-0010). The tab doesn't search: Search does (``search(_:filter:found:showsNonExact:)``).
+    init(ledger: [LedgerEntry], showing selection: WalletSelection, on days: DayRange, filter: TransactionFilter) {
         let shown = filter.selection(replacing: selection)
         let selected = filter.transactions(in: selection, from: ledger)
-        if filter.isSearching {
-            self.init(
-                searching: all, filter: filter, selection: shown, selected: selected, found: found,
-                showsNonExact: showsNonExact
-            )
-            return
-        }
         let inDays = selected.filter { days.contains(CalendarDay(rawValue: $0.dayRaw)) }.map(\.transaction)
         let hidesPaybacks = shown == .total
         self.init(
@@ -58,14 +50,14 @@ struct TransactionListing {
     /// Search's list from `all`, every transaction outside Recently Deleted: all time and every wallet, archived
     /// ones included, narrowed by the search text and the filters. It lists nothing until one of them is on.
     /// `found` is what searching every transaction found for the search text, worked out away from the screen
-    /// (``TransactionSearch``); without it, the search runs here. Without `showsNonExact`, it lists only the
-    /// transactions holding what was typed, none if none does.
+    /// (``TransactionSearch``). Without `showsNonExact`, it lists only the transactions holding what was typed, none
+    /// if none does.
     static func search(
-        _ all: [Transaction], filter: TransactionFilter, found: [SearchHit]? = nil, showsNonExact: Bool = true
+        _ all: [Transaction], filter: TransactionFilter, found: [SearchHit], showsNonExact: Bool = true
     ) -> TransactionListing {
         TransactionListing(
             searching: filter.isOn ? all : [], filter: filter, selection: filter.selection(replacing: .total),
-            selected: [], found: found, showsNonExact: showsNonExact
+            found: found, showsNonExact: showsNonExact
         )
     }
 
@@ -81,40 +73,41 @@ struct TransactionListing {
     }
 
     private init(
-        searching all: [Transaction], filter: TransactionFilter, selection: WalletSelection, selected: [LedgerEntry],
-        found: [SearchHit]?, showsNonExact: Bool
+        searching all: [Transaction], filter: TransactionFilter, selection: WalletSelection,
+        found hits: [SearchHit], showsNonExact: Bool
     ) {
         var transactions: [Transaction] = []
         var nonExactMatches = 0
+        var foundIn: [PersistentIdentifier: SearchField] = [:]
         if !all.isEmpty {
             if filter.isSearching {
-                let hits = found ?? Signpost.interval("Search") {
-                    SearchIndex(SearchDocument.of(all)).hits(for: filter.searchText, related: EnglishRelatedWords.shared)
-                }
                 let matching = all.matching(filter, among: hits)
                 let exactIDs = Set(hits.lazy.filter { $0.match == .exact }.map(\.id))
                 let exact = matching.filter { exactIDs.contains($0.persistentModelID) }
                 nonExactMatches = matching.count - exact.count
                 transactions = showsNonExact ? matching : exact
+                for hit in hits { if let field = hit.foundIn { foundIn[hit.id] = field } }
             } else {
                 transactions = all.matching(filter)
             }
         }
         self.init(
-            selection: selection, selected: selected, transactions: transactions,
-            nonExactMatches: nonExactMatches, listed: Self.listed(filter, hidesPaybacks: false),
+            selection: selection, selected: [], transactions: transactions,
+            nonExactMatches: nonExactMatches, foundIn: foundIn, listed: Self.listed(filter, hidesPaybacks: false),
             mixesWallets: filter.wallet == nil
         )
     }
 
     private init(
         selection: WalletSelection, selected: [LedgerEntry], transactions: [Transaction],
-        nonExactMatches: Int = 0, listed: ListedAmount, mixesWallets: Bool
+        nonExactMatches: Int = 0, foundIn: [PersistentIdentifier: SearchField] = [:], listed: ListedAmount,
+        mixesWallets: Bool
     ) {
         self.selection = selection
         self.selected = selected
         self.transactions = transactions
         self.nonExactMatches = nonExactMatches
+        self.foundIn = foundIn
         self.listed = listed
         self.mixesWallets = mixesWallets
     }

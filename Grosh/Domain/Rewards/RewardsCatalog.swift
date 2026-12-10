@@ -103,11 +103,7 @@ nonisolated struct RewardsCatalog: Codable, Sendable {
         if let names = ShortNames.expansions[word], names.contains(where: { SearchText.placement(of: $0, in: issuer) == 1 }) {
             return true
         }
-        guard word.count >= 2, word.allSatisfy(\.isLetter) else { return false }
-        let nameWords = SearchText.words(in: name)
-        return ShortNames.initials(of: nameWords).contains(word)
-            || ShortNames.initials(of: SearchText.words(in: issuer) + nameWords).contains(word)
-            || ShortNames.initials(of: Array(SearchText.words(in: issuer).prefix(1)) + nameWords).contains(word)
+        return word.allSatisfy(\.isLetter) && ShortNames.initials(of: name, bank: issuer).contains(word)
     }
 }
 

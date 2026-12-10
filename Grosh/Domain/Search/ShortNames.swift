@@ -30,11 +30,29 @@ nonisolated enum ShortNames {
         return expansions
     }()
 
-    /// The first letters of the words of a name, as people shorten it: "Bank of America" gives "boa" and "ba".
-    static func initials(of words: [Substring]) -> [String] {
+    /// The fewest letters a name's initials need to count. Two letters ("ba", "eo") would find many names no one
+    /// meant; the banks people do shorten to two ("wf", "td") are in ``expansions``.
+    static let shortestInitials = 3
+
+    /// The initials people shorten folded `name` to, of ``shortestInitials`` letters or more: "Blue Cash Preferred"
+    /// gives "bcp", and "Bank of America" both "boa" and, leaving out "of", "ba" (too short to count). With `bank`,
+    /// the bank's name before it counts too, whole or by its first word: "csp" for Chase's Sapphire Preferred. Search
+    /// and the catalog's card search both read initials here.
+    static func initials(of name: String, bank: String = "") -> Set<String> {
+        let nameWords = SearchText.words(in: name)
+        var found = Set(initials(of: nameWords))
+        let bankWords = SearchText.words(in: bank)
+        if !bankWords.isEmpty {
+            found.formUnion(initials(of: bankWords + nameWords))
+            found.formUnion(initials(of: Array(bankWords.prefix(1)) + nameWords))
+        }
+        return found
+    }
+
+    private static func initials(of words: [Substring]) -> [String] {
         guard words.count > 1 else { return [] }
         let all = String(words.compactMap(\.first))
         let skipped = String(words.filter { !["of", "the", "and", "&"].contains($0) }.compactMap(\.first))
-        return all == skipped ? [all] : [all, skipped]
+        return Set([all, skipped]).filter { $0.count >= shortestInitials }.sorted()
     }
 }

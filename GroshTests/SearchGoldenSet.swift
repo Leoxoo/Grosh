@@ -122,6 +122,9 @@ struct SearchGoldenSet {
         add("jacket", -180_00, "Winter jacket", "Clothing", card: gold)
         add("vet", -95_00, "Vet checkup for Milo", "Pets", wallet: wellsFargo)
         add("dogfood", -42_00, "Dog food", "Pets", card: double)
+        add("atmfee", -3_00, "Bank of America ATM fee", "Fees")
+        add("annualfee", -95_00, "Chase annual fee", "Fees")
+        add("amexfee", -250_00, "American Express annual fee", "Fees")
         // Identifiers are kept once saved: a transaction's changes when it is first saved.
         try context.save()
         transactions = keyed.map(\.0)
@@ -144,28 +147,18 @@ struct SearchGoldenSet {
         Question(text: "resturant", answers: [
             "pizza": 3, "dinner": 3, "sushi": 3, "dessert": 3, "lunch1": 3, "lunch2": 3, "lunch3": 3,
         ], kind: "typo"),
-        Question(text: "bofa", answers: [
-            "bose": 3, "beans": 3, "dinner": 3, "groceries": 3, "charger": 3, "shoes": 3,
-        ], kind: "short name"),
-        Question(text: "bank of america", answers: [
-            "bose": 3, "beans": 3, "dinner": 3, "groceries": 3, "charger": 3, "shoes": 3,
-        ], kind: "exact"),
-        Question(text: "amex", answers: [
-            "airpods": 3, "cable": 3, "uber": 3, "sushi": 3, "concert": 3, "refund": 3, "jacket": 3,
-        ], kind: "short name"),
-        Question(text: "jpm", answers: [
-            "sony": 3, "bluebottle": 3, "taxi": 3, "flight": 3, "hotel": 3, "laptop": 3,
-        ], kind: "short name"),
-        Question(text: "chase", answers: [
-            "sony": 3, "bluebottle": 3, "taxi": 3, "flight": 3, "hotel": 3, "laptop": 3,
-        ], kind: "exact"),
-        Question(text: "nfcu", answers: ["paycheck": 3, "savings": 3, "interest": 3], kind: "short name"),
-        Question(text: "navy federal", answers: ["paycheck": 3, "savings": 3, "interest": 3], kind: "exact"),
-        Question(text: "wf", answers: ["rent": 3, "deposit": 3, "electric": 3, "internet": 3, "vet": 3], kind: "short name"),
-        Question(text: "sam", answers: ["dinner": 3, "lunch2": 3, "pizza": 2, "dessert": 2], kind: "exact"),
+        // Banks written in a note: the Card and wallet a transaction was paid with are for the filters, not search.
+        Question(text: "bofa", answers: ["atmfee": 3], kind: "short name"),
+        Question(text: "bank of america", answers: ["atmfee": 3], kind: "exact"),
+        Question(text: "amex", answers: ["amexfee": 3], kind: "short name"),
+        Question(text: "jpm", answers: ["annualfee": 3], kind: "short name"),
+        Question(text: "chase", answers: ["annualfee": 3], kind: "exact"),
+        Question(text: "annual fee", answers: ["annualfee": 3, "amexfee": 3], kind: "exact"),
+        // People written in a note; the people With a transaction are for the With filter.
+        Question(text: "sam", answers: ["dinner": 3, "lunch2": 3], kind: "exact"),
         Question(text: "dinner sam", answers: ["dinner": 3, "lunch2": 1], kind: "exact"),
         Question(text: "gift anna", answers: ["gift": 3], kind: "exact"),
-        Question(text: "anna", answers: ["gift": 3, "latte": 2, "sushi": 2, "movie": 2], kind: "exact"),
+        Question(text: "anna", answers: ["gift": 3], kind: "exact"),
         Question(text: "denver", answers: ["flight": 3, "hotel": 3, "train": 2], kind: "exact"),
         Question(text: "rent", answers: ["rent": 3, "deposit": 2], kind: "related"),
         Question(text: "pizza", answers: ["pizza": 3], kind: "exact"),

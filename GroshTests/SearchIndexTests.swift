@@ -125,6 +125,93 @@ struct SearchIndexTests {
         #expect(everything.nonExactMatches == 1)
     }
 
+    @Test func staysFoundAsTypedWhenALooserFindIsStronger() throws {
+        // "heck" is partway into the Event's name, and a letter from "hack", a stronger find. As typed, it is still
+        // there with Show non-exact matches off.
+        let hack = record("hack")
+        hack.eventName = "Checkmate"
+        try context.save()
+        let found = SearchIndex(SearchDocument.of([hack])).hits(for: "heck")
+        let filter = TransactionFilter(searchText: "heck")
+
+        #expect(found.map(\.match) == [.exact])
+        #expect(TransactionListing.search([hack], filter: filter, found: found, showsNonExact: false).transactions == [hack])
+    }
+
+    @Test func neverReadsATypoIntoAWordWithAnotherFirstLetter() throws {
+        let all = [record("tent"), record("cent"), record("headphones")]
+        try context.save()
+        let index = SearchIndex(SearchDocument.of(all))
+
+        #expect(found("rent", in: index, among: all).isEmpty)
+        // The first two letters swapped is still a typo.
+        #expect(found("ehadphones", in: index, among: all) == ["headphones": .typo])
+    }
+
+    @Test func findsANameByThreeInitialsOrMoreButNotTwo() throws {
+        let museum = record("museum")
+        museum.eventName = "Every Other Outing"
+        let all = [museum]
+        try context.save()
+        let index = SearchIndex(SearchDocument.of(all))
+
+        #expect(found("eoo", in: index, among: all) == ["museum": .shortName])
+        #expect(found("eo", in: index, among: all).isEmpty)
+    }
+
+    @Test func findsAShortNameWithDigits() throws {
+        let all = [record("Capital One interest", 5_00)]
+        try context.save()
+        let index = SearchIndex(SearchDocument.of(all))
+
+        #expect(found("c1", in: index, among: all) == ["Capital One interest": .shortName])
+        #expect(found("cap1", in: index, among: all) == ["Capital One interest": .shortName])
+    }
+
+    @Test func findsFewerThanThreeLettersOnlyAtTheStartOfAWord() throws {
+        let all = [record("gift"), record("shopping"), record("lunch")]
+        try context.save()
+        let index = SearchIndex(SearchDocument.of(all))
+
+        #expect(found("g", in: index, among: all) == ["gift": .exact])
+        #expect(found("ng", in: index, among: all).isEmpty)
+        #expect(found("ing", in: index, among: all) == ["shopping": .exact])
+    }
+
+    @Test func leavesTheWalletCardAndPeopleToTheFilters() throws {
+        let savings = context.addWallet("Savings")
+        let card = Card(name: "Sapphire", kind: .credit, payingWallet: savings)
+        context.insert(card)
+        let lunch = context.record(-10_00, on: CalendarDay(year: 2026, month: 10, day: 1), in: savings, card: card, note: "lunch")
+        lunch.setPeople([try context.person("Anna")])
+        let all = [lunch]
+        try context.save()
+        let index = SearchIndex(SearchDocument.of(all))
+
+        #expect(found("savings", in: index, among: all).isEmpty)
+        #expect(found("sapphire", in: index, among: all).isEmpty)
+        #expect(found("anna", in: index, among: all).isEmpty)
+        #expect(found("lunch", in: index, among: all) == ["lunch": .exact])
+    }
+
+    @Test func saysWhenWhatWasTypedWasFoundOnlyInTheEvent() throws {
+        let all = [record("lunch"), record("paris museum"), record("taxi", -12_34)]
+        all[0].eventName = "Paris trip"
+        all[2].eventName = "Paris trip"
+        try context.save()
+        let index = SearchIndex(SearchDocument.of(all))
+        let notes = Dictionary(uniqueKeysWithValues: all.map { ($0.persistentModelID, $0.note) })
+        func foundIn(_ text: String) -> [String: SearchField?] {
+            Dictionary(uniqueKeysWithValues: index.hits(for: text).compactMap { hit in
+                notes[hit.id].map { ($0, hit.foundIn) }
+            })
+        }
+
+        #expect(foundIn("paris") == ["lunch": .event, "paris museum": nil, "taxi": .event])
+        #expect(foundIn("paris lunch") == ["lunch": .event])
+        #expect(foundIn("12.34") == ["taxi": nil])
+    }
+
     @Test func keepsInStepWithChangesAndRemovals() throws {
         let tea = record("tea")
         let taxi = record("taxi")

@@ -161,12 +161,16 @@ _Avoid_: Trash, recycle bin
 Archiving a wallet keeps it in place but out of the Total and the pickers, and pauses its Recurring transactions. Deleting a wallet, a transaction or a Recurring transaction moves it to Recently Deleted. A Card or category can only be deleted while it has no transactions; otherwise it is merged away or retired (a Card is archived, a category hidden).
 
 **Search**:
-Finding transactions across all time and every wallet, archived ones included, by what was typed: words in the note, With, People, Event, category, Card and its bank, and wallet, or an amount. Every word typed has to be found. Besides what was typed as it is, search also finds a bank by its short name ("bofa", "amex"), a word typed with a typo ("headphnes"), and words close in meaning ("earbuds" for "headphones"): its **non-exact matches**. It never finds less than the text typed as it is would.
+Finding transactions across all time and every wallet, archived ones included, by what was typed: words in the note, Event and category, or an amount. The wallet, Card and the people With a transaction aren't searched: the filters narrow by those, on the same Search screen, which Home and the Transactions tab both open. Every word typed has to be found; one or two letters only at the start of a word, so "g" doesn't find every note with "shopping" in it. A result found only in its Event, which its row doesn't show, says so under the row: "Event: Paris trip". Besides what was typed as it is, search also finds a bank written in a note by its short name ("bofa", "amex"), a word typed with a typo ("headphnes"), and words close in meaning ("earbuds" for "headphones"), in the device's languages and those the notes are written in: its **non-exact matches**. It never finds less than the text typed as it is would.
 _Avoid_: Lookup, query
 
 **Show non-exact matches**:
 The switch over search results that lists the non-exact matches too, saying how many there are. It starts on; turned off, the list holds only what was typed, by day, and nothing when nothing holds what was typed.
 _Avoid_: Fuzzy search, smart search
+
+**Search with Apple Intelligence**:
+A setting, off at first, under Settings → Search. While it is on, each search also asks Apple Intelligence, on the device, for words a person may have written for what was typed ("latte" or "Starbucks" for "coffee"), in any language the notes are written in, and lists what those find as non-exact matches once the answer comes; until then the results say it is asking. It isn't asked about fewer than three letters. Where the device can't run Apple Intelligence, or it is off or not ready, the switch is dimmed with the reason (ADR-0018).
+_Avoid_: AI search, smart search
 
 ### Recurring transactions
 

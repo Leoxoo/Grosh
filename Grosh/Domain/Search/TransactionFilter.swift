@@ -119,13 +119,13 @@ nonisolated struct TransactionFilter: Equatable {
 
 nonisolated extension Sequence where Element == Transaction {
     /// The transactions that pass `filter`, in the order given. Its search text is looked for in them through a
-    /// ``SearchIndex`` made of them for this search.
+    /// ``SearchIndex`` made of them for this search (``SearchIndex/hits(searching:for:)``): for a short list, such as a
+    /// picker's.
     func matching(_ filter: TransactionFilter) -> [Transaction] {
         let filters = TransactionFilter.Filters(filter)
         let passing = self.filter(filters.pass)
         guard filter.isSearching else { return passing }
-        let hits = SearchIndex(SearchDocument.of(passing)).hits(for: filter.searchText, related: EnglishRelatedWords.shared)
-        let found = Set(hits.map(\.id))
+        let found = Set(SearchIndex.hits(searching: passing, for: filter.searchText).map(\.id))
         return passing.filter { found.contains($0.persistentModelID) }
     }
 

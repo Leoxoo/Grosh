@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import NaturalLanguage
 import SwiftData
 import SwiftUI
 import Testing
@@ -131,7 +132,8 @@ struct PerformanceBenchmarks {
 
     /// The work behind each keystroke in search: looking through the index of every transaction (away from the screen
     /// in the app), then listing what it found by day. "Lunhc" is a typo, the slowest kind of search, compared with
-    /// every word in the transactions. Building the index happens once, in the background, as search first opens.
+    /// every word in the transactions. Building the index, and reading the languages the notes are written in, happens
+    /// once, in the background, as search first opens.
     @Test func searching() throws {
         try BenchmarkStore.prepare(at: Self.storeURL, years: Self.years)
         let container = try BenchmarkStore.open(at: Self.storeURL)
@@ -140,6 +142,9 @@ struct PerformanceBenchmarks {
         time("build the search index of every transaction") {
             index = SearchIndex(SearchDocument.of(all))
         }
+        time("read the languages of every transaction's notes") {
+            _ = SearchLanguages.of(notes: all.map(\.note))
+        }
         let saved = try #require(all.first)
         time("update the search index after a transaction is saved") {
             _ = index.updating(SearchDocument.of([saved]), removing: [])
@@ -147,7 +152,7 @@ struct PerformanceBenchmarks {
         for text in ["Lunch", "12", "Lunhc"] {
             time("search for \"\(text)\" and group the results by day") {
                 let filter = TransactionFilter(searchText: text)
-                let found = index.hits(for: text, related: EnglishRelatedWords.shared)
+                let found = index.hits(for: text, related: EmbeddingRelatedWords.of(.english))
                 let listing = TransactionListing.search(all, filter: filter, found: found)
                 _ = TransactionDay.days(of: listing.transactions, scheduled: [])
             }
@@ -164,7 +169,7 @@ struct PerformanceBenchmarks {
         let entries = NotDeletedTransactions.Store.of(container.mainContext).entries
         time("Transactions body work for a month 2½ years back") {
             let listing = TransactionListing(
-                all, ledger: entries, showing: .total, on: old.days(today: today), filter: TransactionFilter()
+                ledger: entries, showing: .total, on: old.days(today: today), filter: TransactionFilter()
             )
             _ = TimeRange.month.periods(from: listing.selected.firstDay, today: today)
             _ = PeriodSummary(of: listing.selected, in: old, today: today)

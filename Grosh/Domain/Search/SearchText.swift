@@ -19,15 +19,22 @@ nonisolated enum SearchText {
         return query.split(whereSeparator: \.isWhitespace).map(String.init).filter { seen.insert($0).inserted }
     }
 
-    /// How squarely `term` sits where it is found in `text`: 1 as a whole word, 0.9 at the start of a longer one, 0.75
-    /// partway into one. The best place counts.
+    /// The ``placement(of:in:)`` of a whole word.
+    static let wholeWord = 1.0
+    /// The ``placement(of:in:)`` at the start of a longer word.
+    static let wordStart = 0.9
+    /// The ``placement(of:in:)`` partway into a word.
+    static let insideAWord = 0.75
+
+    /// How squarely `term` sits where it is found in `text`: ``wholeWord``, ``wordStart`` or ``insideAWord``, or 0
+    /// when `text` doesn't hold it. The best place counts.
     static func placement(of term: String, in text: String) -> Double {
         var best = 0.0
         var searchStart = text.startIndex
-        while best < 1, let found = text.range(of: term, range: searchStart..<text.endIndex) {
+        while best < wholeWord, let found = text.range(of: term, range: searchStart..<text.endIndex) {
             let starts = found.lowerBound == text.startIndex || !isWordCharacter(text[text.index(before: found.lowerBound)])
             let ends = found.upperBound == text.endIndex || !isWordCharacter(text[found.upperBound])
-            best = max(best, starts ? (ends ? 1 : 0.9) : 0.75)
+            best = max(best, starts ? (ends ? wholeWord : wordStart) : insideAWord)
             searchStart = text.index(after: found.lowerBound)
         }
         return best
@@ -35,6 +42,15 @@ nonisolated enum SearchText {
 
     private static func isWordCharacter(_ character: Character) -> Bool {
         character.isLetter || character.isNumber
+    }
+
+    /// Whether `typed` could be a typo of `word`: people rarely get a word's first letter wrong, so a word with
+    /// another first letter is not one ("tent" is not read for "rent"), unless the first two letters were swapped
+    /// ("ehadphones").
+    static func couldBeATypo(of word: [Character], typed: [Character]) -> Bool {
+        guard let first = typed.first, let wordFirst = word.first else { return false }
+        if first == wordFirst { return true }
+        return typed.count > 1 && word.count > 1 && typed[0] == word[1] && typed[1] == word[0]
     }
 
     /// The fewest single-letter changes, swaps of neighbours included, that turn `a` into `b`, or `nil` once that is

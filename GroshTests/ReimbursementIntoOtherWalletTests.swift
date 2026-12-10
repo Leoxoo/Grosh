@@ -142,7 +142,10 @@ struct ReimbursementIntoOtherWalletTests {
 
     @Test func searchStillFindsThePayback() throws {
         let (_, _, payback) = try paidBackIntoCash()
-        let found = try listing(in: .total, filter: TransactionFilter(searchText: "Alex")).transactions
+        let alex = try fixture.person("Alex")
+        let found = TransactionListing.search(
+            try context.fetch(Transaction.notDeleted), filter: TransactionFilter(person: alex)
+        ).transactions
 
         #expect(found.contains(payback))
     }
@@ -160,15 +163,16 @@ struct ReimbursementIntoOtherWalletTests {
 
     @Test func aSearchThatFindsThePaybackCountsTheExpenseAtItsFullNetSoNothingIsCountedTwice() throws {
         let (dinner, _, payback) = try paidBackIntoCash()
+        let alex = try fixture.person("Alex")
 
-        let found = try listing(in: .total, filter: TransactionFilter(searchText: "Alex"))
+        let found = TransactionListing.search(
+            try context.fetch(Transaction.notDeleted), filter: TransactionFilter(person: alex)
+        )
 
         #expect(Set(found.transactions) == [dinner, payback])
         #expect(found.listed == .net)
         #expect(found.mixesWallets)
         #expect(found.total == Money(cents: -40_00))
-        #expect(TransactionListing.search(try context.fetch(Transaction.notDeleted), filter: TransactionFilter(searchText: "Alex")).total
-            == found.total)
     }
 
     @Test func theExpenseShowsItsNetInTheTotalAndTheFullAmountInItsOwnWallet() throws {

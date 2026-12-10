@@ -76,14 +76,26 @@ struct FilterSummary: View {
 
 /// While search found more by a typo, a short name or a related word than what was typed, Show non-exact matches lists
 /// those too, saying how many. It starts on; turned off, the list holds only what was typed, by day, and nothing when
-/// nothing holds it. One line, how many on a glass capsule, green while on and red while off. The list's first
-/// section, so it scrolls away with the results rather than staying over them.
+/// nothing holds it. One line, how many on a glass capsule, green while on and red while off. While Apple Intelligence
+/// is still being asked, a spinner beside it says more may come, or, before anything non-exact is found, a line saying
+/// so. The list's first section, so it scrolls away with the results rather than staying over them.
 struct NonExactMatchesSection: View {
     let listing: TransactionListing
+    /// Whether Apple Intelligence is still being asked about what was typed (``TransactionSearch/results(for:)``).
+    var isAsking = false
     @Binding var showsNonExact: Bool
 
     var body: some View {
-        if listing.nonExactMatches > 0 {
+        if listing.nonExactMatches == 0 && isAsking {
+            Section {
+                HStack {
+                    Label(Strings.Search.askingAppleIntelligence, systemImage: "sparkles")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    ProgressView()
+                }
+            }
+        } else if listing.nonExactMatches > 0 {
             Section {
                 Toggle(isOn: $showsNonExact) {
                     HStack(spacing: 8) {
@@ -96,6 +108,10 @@ struct NonExactMatchesSection: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .glassEffect(.regular.tint(showsNonExact ? .nonExactOn : .nonExactOff), in: Capsule())
+                        if isAsking {
+                            ProgressView()
+                                .accessibilityLabel(Strings.Search.askingAppleIntelligence)
+                        }
                     }
                 }
             }
@@ -135,23 +151,21 @@ extension View {
         }
     }
 
-    /// Removes the view while `filter` is searching, as the selected wallet and period are: search looks past them.
-    @ViewBuilder
-    func hiddenWhileSearching(_ filter: TransactionFilter) -> some View {
-        if !filter.isSearching {
-            self
-        }
-    }
-
     /// Adds a Search button to the toolbar that opens ``TransactionSearchView``. Use it inside a `NavigationStack`.
     func transactionSearchButton() -> some View {
-        toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                NavigationLink {
-                    TransactionSearchView()
-                } label: {
-                    Label(Strings.Screens.search, systemImage: "magnifyingglass")
-                }
+        toolbar { TransactionSearchButton() }
+    }
+}
+
+/// The Search button that opens ``TransactionSearchView``, the one Search screen Home and the Transactions tab share,
+/// for the bar's primary actions.
+struct TransactionSearchButton: ToolbarContent {
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            NavigationLink {
+                TransactionSearchView()
+            } label: {
+                Label(Strings.Screens.search, systemImage: "magnifyingglass")
             }
         }
     }

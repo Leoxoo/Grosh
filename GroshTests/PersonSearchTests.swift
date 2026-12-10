@@ -49,20 +49,13 @@ struct PersonSearchTests {
 
     // MARK: Search
 
-    @Test func searchFindsAnyPersonOnATransaction() {
-        #expect(notes(matching: TransactionFilter(searchText: "ivan")) == ["dinner"])
-        #expect(notes(matching: TransactionFilter(searchText: "ANNA")) == ["dinner", "coffee"])
-        #expect(notes(matching: TransactionFilter(searchText: "olg")) == ["lunch"])
+    @Test func searchLeavesThePeopleToTheWithFilter() {
+        #expect(notes(matching: TransactionFilter(searchText: "ivan")).isEmpty)
+        #expect(notes(matching: TransactionFilter(searchText: "ANNA")).isEmpty)
     }
 
     @Test func searchStillFindsNotes() {
         #expect(notes(matching: TransactionFilter(searchText: "taxi")) == ["taxi"])
-    }
-
-    @Test func searchFindsAPersonWhoIsHiddenSince() throws {
-        try ivan.hide()
-
-        #expect(notes(matching: TransactionFilter(searchText: "ivan")) == ["dinner"])
     }
 
     // MARK: The With filter

@@ -80,7 +80,7 @@ nonisolated enum Strings {
         static let nothingRecordedInPeriod: LocalizedStringResource = "Nothing was recorded in this period."
         static let addWalletFirst: LocalizedStringResource = "Add a wallet first, in Account → Wallets."
         static let onlyThisOne: LocalizedStringResource = "Only This One"
-        static let searchPrompt: LocalizedStringResource = "Note, category, Card or amount"
+        static let searchPrompt: LocalizedStringResource = "Note, category or amount"
         static let timeRange: LocalizedStringResource = "Time Range"
         static let custom: LocalizedStringResource = "Custom"
         static let customEllipsis: LocalizedStringResource = "Custom…"
@@ -914,6 +914,8 @@ nonisolated enum Strings {
         static let searchTransactions: LocalizedStringResource = "Search Transactions"
         static let searchDescription: LocalizedStringResource = "Find a note, a category or an amount in every wallet, across all time."
         static func cardTotal(_ card: String) -> LocalizedStringResource { "\(card) total" }
+        static let askingAppleIntelligence: LocalizedStringResource = "Asking Apple Intelligence…"
+        static func foundIn(_ field: String, _ text: String) -> LocalizedStringResource { "\(field): \(text)" }
     }
 
     /// Recently Deleted: restoring items or removing them for good.
@@ -990,6 +992,11 @@ nonisolated enum Strings {
         static let glassBells: LocalizedStringResource = "Glass bells"
         static let bubblePops: LocalizedStringResource = "Bubble pops"
         static let budgetsMessage: LocalizedStringResource = "Set a spending limit for a category and see how much is left each month."
+        static let searchWithAppleIntelligence: LocalizedStringResource = "Search with Apple Intelligence"
+        static let appleIntelligenceFooter: LocalizedStringResource = "Also finds transactions worded differently, or written in another language, by asking Apple Intelligence on this device. What you search never leaves it."
+        static let appleIntelligenceNotEligible: LocalizedStringResource = "This device can't run Apple Intelligence."
+        static let appleIntelligenceOff: LocalizedStringResource = "Turn on Apple Intelligence in the Settings app to use it here."
+        static let appleIntelligenceNotReady: LocalizedStringResource = "Apple Intelligence is still getting ready. Try again later."
     }
 
     /// Choosing and cropping a Card's image or a category's icon.

@@ -37,6 +37,10 @@ nonisolated enum AppSettings {
     /// customizes, when the starter tiles show.
     static let bestCardLayout = AppSetting(key: "bestCard.layout", defaultValue: "")
 
+    /// Settings → Search → Search with Apple Intelligence: whether search also asks Apple Intelligence, on the device,
+    /// for words close to what was typed (ADR-0018). Off until the person turns it on.
+    static let searchWithAppleIntelligence = AppSetting(key: "search.appleIntelligence", defaultValue: false)
+
     /// How many columns Best Card's tiles sit in: Customize → Layout. Three at first.
     static let bestCardColumns = AppSetting(key: "bestCard.columns", defaultValue: BestCardColumns.three)
 }

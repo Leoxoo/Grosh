@@ -48,7 +48,7 @@ struct TransactionSearchTests {
         #expect(!search("cafe", in: all).contains("no category"))
     }
 
-    @Test func findsEveryTransactionPaidWithACardByItsName() throws {
+    @Test func leavesTheCardToTheCardFilter() throws {
         let chase = try context.addCard("Chase Freedom", paidFrom: checking)
         let paid = [record(-4_50, "flat white"), record(-30_00, "dinner")]
         for transaction in paid {
@@ -56,7 +56,8 @@ struct TransactionSearchTests {
         }
         let all = paid + [record(-2_00, "cash")]
 
-        #expect(search("chase", in: all) == ["flat white", "dinner"])
+        #expect(search("chase", in: all).isEmpty)
+        #expect(all.matching(TransactionFilter(card: chase)).map(\.note) == ["flat white", "dinner"])
     }
 
     @Test func aWholeNumberFindsEveryAmountWithThoseDollars() {

@@ -3,7 +3,8 @@ import SwiftData
 
 /// How search found a transaction, from the surest to the loosest.
 nonisolated enum SearchMatch: Int, Comparable, Sendable {
-    /// Through a word close in meaning to what was typed: "earbuds" for "headphones".
+    /// Through a word close in meaning to what was typed: "earbuds" for "headphones", from the system's meanings, or
+    /// suggested for the whole of what was typed by Apple Intelligence ("latte" or "Starbucks" for "coffee").
     case related
     /// Through a word a letter or two from what was typed: "hedphones" for "headphones".
     case typo
@@ -22,21 +23,27 @@ nonisolated struct SearchHit: Sendable, Equatable {
     let score: Double
     /// The loosest way any of the typed words was found.
     let match: SearchMatch
+    /// Where what was typed was found when no text a row shows holds it (``SearchField/isListed``): the text to show
+    /// under the row, so a find in the Event explains itself. `nil` when the note, the
+    /// category or the amount holds it.
+    var foundIn: SearchField? = nil
 }
 
 /// Every transaction's ``SearchDocument``, and the words in them, ready to search.
 ///
 /// A search finds every transaction whose texts hold what was typed, scanning all of them, as searching the
-/// transactions one by one does, so nothing a plain search would find is missed. Typos, short names and related words
-/// only find more. Each space-separated part of what was typed has to be found, in any of the texts; the whole of it
-/// read as an amount finds amounts too.
+/// transactions one by one does, so nothing a plain search would find is missed; a part shorter than
+/// ``shortestReadLoosely`` only at the start of a word. Typos, short names and related words only find more. Each
+/// space-separated part of what was typed has to be found, in any of the texts; the whole of it read as an amount
+/// finds amounts too.
 nonisolated struct SearchIndex: Sendable {
     private(set) var documents: [SearchDocument]
     /// Each document's texts joined, to rule out most documents with one look.
     private var joined: [String]
     /// Each word in the documents, and which documents have it.
     private var words: [String: [Int]]
-    /// The initials of each name of two or more words (not notes), and which documents have that name.
+    /// The initials of each name of two or more words (not notes, ``ShortNames/initials(of:bank:)``), and which
+    /// documents have that name.
     private var initials: [String: [Int]]
     /// The words, as arrays of letters, for comparing letter by letter.
     private var wordLetters: [(word: String, letters: [Character])]
@@ -93,9 +100,7 @@ nonisolated struct SearchIndex: Sendable {
         for field in document.fields {
             for word in SearchText.words(in: field.text) { words.insert(String(word)) }
             guard field.kind != .note else { continue }
-            for name in field.text.split(separator: ",") {
-                initials.formUnion(ShortNames.initials(of: SearchText.words(in: String(name))))
-            }
+            for name in field.text.split(separator: ",") { initials.formUnion(ShortNames.initials(of: String(name))) }
         }
         return (words, initials)
     }
@@ -150,14 +155,52 @@ nonisolated struct SearchIndex: Sendable {
     private struct Found {
         var strength: Double
         var match: SearchMatch
+        /// The text it was found in while no text a row shows holds it: the one it was found in most strongly. `nil`
+        /// once a text a row shows, or the amount, holds it.
+        var unlisted: SearchField?
 
+        /// A find in `field`, or in the amount when `field` is `nil`.
+        init(strength: Double, match: SearchMatch, in field: SearchField?) {
+            self.strength = strength
+            self.match = match
+            unlisted = field?.isListed == false ? field : nil
+        }
+
+        /// Takes in another find of the same part: the strongest counts for ranking, and the surest for how it was
+        /// found, so a part found as typed anywhere in the document stays found as typed however strong a looser find
+        /// of it is. Otherwise Show non-exact matches turned off would hide a transaction that plain search finds.
         mutating func keep(_ other: Found) {
-            if other.strength > strength { self = other }
+            if unlisted == nil || other.unlisted == nil {
+                unlisted = nil
+            } else if other.strength > strength {
+                unlisted = other.unlisted
+            }
+            strength = max(strength, other.strength)
+            match = max(match, other.match)
         }
     }
 
-    /// The transactions `text` finds, best first; among equally good ones, the latest first.
-    func hits(for text: String, related: (any RelatedWords)? = nil) -> [SearchHit] {
+    /// The transactions `text` finds among `transactions`, with an index made of them for this one search: for a list
+    /// short enough to search as it is drawn, such as a picker's. Every transaction's search goes through
+    /// ``TransactionSearch`` instead, away from the screen.
+    static func hits(searching transactions: some Sequence<Transaction>, for text: String) -> [SearchHit] {
+        SearchIndex(SearchDocument.of(transactions))
+            .hits(for: text, related: MultilingualRelatedWords(languages: SearchLanguages.device))
+    }
+
+    /// The fewest characters a typed part needs before it is found partway into a word, or read for what it means
+    /// (related words, Apple Intelligence). Fewer find too much that way: "g" is in every note with "shopping" or
+    /// "parking", and one letter means nothing to ask about.
+    static let shortestReadLoosely = 3
+
+    /// How strongly a word Apple Intelligence suggested finds a transaction: below a word the system's meanings put
+    /// close, as it is a guess for the whole of what was typed rather than for one word.
+    static let suggestedStrength = 0.45
+
+    /// The transactions `text` finds, best first; among equally good ones, the latest first. `suggested` are words or
+    /// short phrases Apple Intelligence gave for the whole of `text`: each finds the transactions that have it, even
+    /// when they don't have every word typed.
+    func hits(for text: String, related: (any RelatedWords)? = nil, suggested: [String] = []) -> [SearchHit] {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let query = SearchText.folded(typed)
         guard !query.isEmpty, !documents.isEmpty else { return [] }
@@ -166,12 +209,20 @@ nonisolated struct SearchIndex: Sendable {
         let amount = AmountQuery(typed)
         var whole: [Int: Found] = [:]
         if let amount {
-            for (position, document) in documents.enumerated() where amount.matches(cents: document.amountCents) {
-                whole[position] = Found(strength: 1, match: .exact)
-            }
+            for position in positions(matching: amount) { whole[position] = Found(strength: 1, match: .exact, in: nil) }
         }
         if query.contains(where: \.isWhitespace), let names = ShortNames.expansions[query] {
             for name in names { find(phrase: name, strength: 0.8, match: .shortName, into: &whole) }
+        }
+        for suggestion in Set(suggested.map { SearchText.folded($0.trimmingCharacters(in: .whitespacesAndNewlines)) })
+        where !suggestion.isEmpty && suggestion != query {
+            if suggestion.contains(where: \.isWhitespace) {
+                find(phrase: suggestion, strength: Self.suggestedStrength, match: .related, into: &whole)
+            } else {
+                for form in [suggestion, suggestion + "s", suggestion + "es"] where words[form] != nil {
+                    find(word: form, strength: Self.suggestedStrength, match: .related, into: &whole)
+                }
+            }
         }
 
         let terms = SearchText.terms(in: query)
@@ -188,14 +239,24 @@ nonisolated struct SearchIndex: Sendable {
             }
         }
 
-        var scored: [Int: (score: Double, match: SearchMatch)] = [:]
+        // Shown under the row: where the first part that no text a row shows holds was found.
+        var scored: [Int: (score: Double, match: SearchMatch, foundIn: SearchField?)] = [:]
         for (position, finds) in found {
             let strength = finds.map(\.strength).reduce(0, +) / Double(finds.count)
             let phrase = terms.count > 1 && joined[position].contains(query) ? 0.25 : 0
-            scored[position] = (strength + phrase, finds.map(\.match).min() ?? .exact)
+            scored[position] = (
+                strength + phrase, finds.map(\.match).min() ?? .exact, finds.lazy.compactMap(\.unlisted).first
+            )
         }
-        for (position, find) in whole where (scored[position]?.score ?? 0) < find.strength {
-            scored[position] = (find.strength, find.match)
+        for (position, find) in whole {
+            guard let known = scored[position] else {
+                scored[position] = (find.strength, find.match, find.unlisted)
+                continue
+            }
+            scored[position] = (
+                max(known.score, find.strength), max(known.match, find.match),
+                find.unlisted == nil ? nil : known.foundIn
+            )
         }
 
         return scored
@@ -204,46 +265,64 @@ nonisolated struct SearchIndex: Sendable {
                 let (left, right) = (documents[lhs.key].dayRaw, documents[rhs.key].dayRaw)
                 return left != right ? left > right : lhs.key < rhs.key
             }
-            .map { SearchHit(id: documents[$0.key].id, score: $0.value.score, match: $0.value.match) }
+            .map { position, scored in
+                SearchHit(
+                    id: documents[position].id, score: scored.score, match: scored.match, foundIn: scored.foundIn
+                )
+            }
     }
 
     /// The documents one typed part finds, and how well each.
     private func finds(of term: String, related: (any RelatedWords)?) -> [Int: Found] {
         var found: [Int: Found] = [:]
 
-        // As typed: in the texts, or as an amount.
+        // As typed: in the texts, or as an amount. A short part only at the start of a word.
+        let insideWords = term.count >= Self.shortestReadLoosely
         for position in joined.indices where joined[position].contains(term) {
             for field in documents[position].fields where field.text.contains(term) {
                 let placement = SearchText.placement(of: term, in: field.text)
-                found[position, default: Found(strength: 0, match: .exact)]
-                    .keep(Found(strength: placement * field.kind.weight, match: .exact))
+                guard insideWords || placement >= SearchText.wordStart else { continue }
+                Self.add(
+                    Found(strength: placement * field.kind.weight, match: .exact, in: field.kind), at: position,
+                    to: &found
+                )
             }
         }
         if let amount = AmountQuery(term) {
-            for (position, document) in documents.enumerated() where amount.matches(cents: document.amountCents) {
-                found[position, default: Found(strength: 0, match: .exact)].keep(Found(strength: 1, match: .exact))
+            for position in positions(matching: amount) {
+                Self.add(Found(strength: 1, match: .exact, in: nil), at: position, to: &found)
             }
         }
 
-        // Looser finds only for letters that start no word in the transactions: those are read as meant.
+        // Looser finds only for what starts no word in the transactions: that is read as meant.
         let letters = term.allSatisfy(\.isLetter)
-        let startsAWord = letters && words.keys.contains { $0.hasPrefix(term) }
-        if letters && !startsAWord {
-            for name in ShortNames.expansions[term] ?? [] {
+        if !words.keys.contains(where: { $0.hasPrefix(term) }) {
+            // Short names may have digits: "c1", "cap1".
+            let shortNames = ShortNames.expansions[term] ?? []
+            for name in shortNames {
                 find(phrase: name, strength: 0.8, match: .shortName, into: &found)
             }
-            if term.count >= 2 {
-                for position in initials[term] ?? [] {
-                    found[position, default: Found(strength: 0, match: .shortName)]
-                        .keep(Found(strength: 0.75, match: .shortName))
+            // The names with those initials, each read once however many transactions share it.
+            var initialsOf: [String: Set<String>] = [:]
+            for position in letters ? initials[term] ?? [] : [] {
+                for field in documents[position].fields where field.kind != .note {
+                    let names = field.text.split(separator: ",").map(String.init)
+                    guard names.contains(where: { name in
+                        if initialsOf[name] == nil { initialsOf[name] = ShortNames.initials(of: name) }
+                        return initialsOf[name]!.contains(term)
+                    }) else { continue }
+                    Self.add(Found(strength: 0.75, match: .shortName, in: field.kind), at: position, to: &found)
                 }
             }
-            if term.count >= 4 {
+            // A short name is meant as one, not as a typo: "amex" is not "amer(ica)".
+            if letters && term.count >= 4 && shortNames.isEmpty {
                 let typed = Array(term)
                 let limit = term.count >= 8 ? 2 : 1
-                for (word, wordLetters) in wordLetters {
+                for (word, wordLetters) in wordLetters where SearchText.couldBeATypo(of: wordLetters, typed: typed) {
                     let whole = SearchText.editDistance(typed, wordLetters, limit: limit)
-                    let start = wordLetters.count > typed.count
+                    // The start of a longer word only from five letters typed: four are too few to tell a typo of a
+                    // word's start from another word.
+                    let start = wordLetters.count > typed.count && typed.count >= 5
                         ? SearchText.editDistance(typed, Array(wordLetters.prefix(typed.count)), limit: limit) : nil
                     guard let distance = [whole, start].compactMap({ $0 }).min() else { continue }
                     let strength = distance == 1 ? 0.7 : 0.55
@@ -260,7 +339,7 @@ nonisolated struct SearchIndex: Sendable {
                 find(word: word, strength: 0.5, match: .related, into: &found)
             }
         }
-        if letters, term.count >= 3, let related {
+        if letters, term.count >= Self.shortestReadLoosely, let related {
             for (word, distance) in related.related(to: term) {
                 let strength = 0.6 * (1 - distance / 2)
                 for form in [word, word + "s", word + "es"] where words[form] != nil {
@@ -271,14 +350,24 @@ nonisolated struct SearchIndex: Sendable {
         return found
     }
 
+    /// Adds `find` to what one typed part found in the document at `position`.
+    private static func add(_ find: Found, at position: Int, to found: inout [Int: Found]) {
+        if found[position] == nil { found[position] = find } else { found[position]!.keep(find) }
+    }
+
+    /// The documents whose amount `amount` matches.
+    private func positions(matching amount: AmountQuery) -> [Int] {
+        documents.indices.filter { amount.matches(cents: documents[$0].amountCents) }
+    }
+
     /// Adds the documents that have `word` as a word, at `strength` weighted by the best text it is in.
     private func find(word: String, strength: Double, match: SearchMatch, into found: inout [Int: Found]) {
         for position in words[word] ?? [] {
-            let weight = documents[position].fields
-                .filter { SearchText.words(in: $0.text).contains { $0 == word } }
-                .map(\.kind.weight).max() ?? 0.6
-            found[position, default: Found(strength: 0, match: match)]
-                .keep(Found(strength: strength * weight, match: match))
+            for field in documents[position].fields
+            where SearchText.words(in: field.text).contains(where: { $0 == word }) {
+                let find = Found(strength: strength * field.kind.weight, match: match, in: field.kind)
+                Self.add(find, at: position, to: &found)
+            }
         }
     }
 
@@ -288,8 +377,8 @@ nonisolated struct SearchIndex: Sendable {
         for position in joined.indices where joined[position].contains(phrase) {
             for field in documents[position].fields where field.text.contains(phrase)
                 && (field.kind != .note || SearchText.placement(of: phrase, in: field.text) == 1) {
-                found[position, default: Found(strength: 0, match: match)]
-                    .keep(Found(strength: strength * field.kind.weight, match: match))
+                let find = Found(strength: strength * field.kind.weight, match: match, in: field.kind)
+                Self.add(find, at: position, to: &found)
             }
         }
     }
