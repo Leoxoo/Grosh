@@ -165,12 +165,8 @@ Finding transactions across all time and every wallet, archived ones included, b
 _Avoid_: Lookup, query
 
 **Show non-exact matches**:
-The switch over search results that lists the non-exact matches too, with how many more there are. It starts on; turned off, the list holds only what was typed, by day. When nothing holds what was typed, the non-exact matches are listed anyway, and the switch doesn't show.
+The switch over search results that lists the non-exact matches too, saying how many there are. It starts on; turned off, the list holds only what was typed, by day, and nothing when nothing holds what was typed.
 _Avoid_: Fuzzy search, smart search
-
-**Top matches**:
-The few best answers to a Search, listed above the matches by day while Show non-exact matches is on, so a non-exact match newer than what was meant never buries it.
-_Avoid_: Best results, suggestions
 
 ### Recurring transactions
 

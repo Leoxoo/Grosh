@@ -103,25 +103,3 @@ struct TransactionDayHeader: View {
             .font(.subheadline.weight(.semibold))
     }
 }
-
-/// While searching, the few transactions that answer the search best, best first, on a card of their own above the
-/// days, each showing its date. Nothing when there are none (``TransactionListing/topMatches``).
-struct TransactionTopMatchesSection<Row: View>: View {
-    let transactions: [Transaction]
-    @ViewBuilder let row: (Transaction) -> Row
-
-    var body: some View {
-        if !transactions.isEmpty {
-            let count = transactions.count + 1
-            Section {
-                Text(Strings.Search.topMatches)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .textCase(nil)
-                    .accessibilityAddTraits(.isHeader)
-                    .groupedRow(GroupPosition(index: 0, count: count))
-                GroupedForEach(transactions, rowsBefore: 1, rowsInSection: count) { row($0) }
-            }
-        }
-    }
-}

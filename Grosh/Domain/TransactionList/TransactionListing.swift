@@ -13,13 +13,9 @@ struct TransactionListing {
     let selected: [LedgerEntry]
     /// What the list shows, in no particular order.
     let transactions: [Transaction]
-    /// While searching, the few listed transactions that answer the search best, best first, shown above the rest: only
-    /// when a typo, a short name or a related word found some of them, since otherwise every one holds what was typed
-    /// and the list by day already shows them all, and only when they are not the first ones by day anyway.
-    let topMatches: [Transaction]
     /// While searching, how many more transactions a typo, a short name or a related word found beyond those holding
-    /// what was typed: the ones Show non-exact matches lists too. Counted when none holds what was typed too, so
-    /// the switch says the list is all non-exact matches, and turned off, lists nothing.
+    /// what was typed: the ones Show non-exact matches lists too. Counted when none holds what was typed too, so the
+    /// switch shows then as well, and turned off, lists nothing.
     let nonExactMatches: Int
     /// What each row, day and category shows and the total adds up: what the Card was charged with a Card filter on,
     /// so the total is the Card's to check against the bank's app; in the Total's period, where the money paid back
@@ -55,7 +51,7 @@ struct TransactionListing {
         self.init(
             selection: shown, selected: selected,
             transactions: (hidesPaybacks ? inDays.filter { !$0.isHiddenInTotal } : inDays).matching(filter),
-            topMatches: [], listed: Self.listed(filter, hidesPaybacks: hidesPaybacks), mixesWallets: shown == .total
+            listed: Self.listed(filter, hidesPaybacks: hidesPaybacks), mixesWallets: shown == .total
         )
     }
 
@@ -79,7 +75,7 @@ struct TransactionListing {
     static func picking(_ candidates: PickerCandidates, filter: TransactionFilter) -> TransactionListing {
         TransactionListing(
             selection: filter.selection(replacing: .total), selected: [],
-            transactions: candidates.transactions.matching(filter), topMatches: [],
+            transactions: candidates.transactions.matching(filter),
             listed: listed(filter, hidesPaybacks: false), mixesWallets: candidates.spanWallets && filter.wallet == nil
         )
     }
@@ -89,7 +85,6 @@ struct TransactionListing {
         found: [SearchHit]?, showsNonExact: Bool
     ) {
         var transactions: [Transaction] = []
-        var topMatches: [Transaction] = []
         var nonExactMatches = 0
         if !all.isEmpty {
             if filter.isSearching {
@@ -100,40 +95,25 @@ struct TransactionListing {
                 let exactIDs = Set(hits.lazy.filter { $0.match == .exact }.map(\.id))
                 let exact = matching.filter { exactIDs.contains($0.persistentModelID) }
                 nonExactMatches = matching.count - exact.count
-                if showsNonExact {
-                    transactions = matching
-                    topMatches = Self.topMatches(of: hits, among: transactions)
-                } else {
-                    transactions = exact
-                }
+                transactions = showsNonExact ? matching : exact
             } else {
                 transactions = all.matching(filter)
             }
         }
         self.init(
-            selection: selection, selected: selected, transactions: transactions, topMatches: topMatches,
+            selection: selection, selected: selected, transactions: transactions,
             nonExactMatches: nonExactMatches, listed: Self.listed(filter, hidesPaybacks: false),
             mixesWallets: filter.wallet == nil
         )
     }
 
-    /// The best of `hits` among the `listed`, best first, when a looser find than the text as typed is among them and
-    /// they are not simply the first of the list.
-    private static func topMatches(of hits: [SearchHit], among listed: [Transaction]) -> [Transaction] {
-        guard hits.contains(where: { $0.match != .exact }) else { return [] }
-        let byID = Dictionary(listed.map { ($0.persistentModelID, $0) }, uniquingKeysWith: { first, _ in first })
-        let best = Array(hits.lazy.compactMap { byID[$0.id] }.prefix(5))
-        return best.elementsEqual(listed.prefix(best.count), by: ===) ? [] : best
-    }
-
     private init(
-        selection: WalletSelection, selected: [LedgerEntry], transactions: [Transaction], topMatches: [Transaction],
+        selection: WalletSelection, selected: [LedgerEntry], transactions: [Transaction],
         nonExactMatches: Int = 0, listed: ListedAmount, mixesWallets: Bool
     ) {
         self.selection = selection
         self.selected = selected
         self.transactions = transactions
-        self.topMatches = topMatches
         self.nonExactMatches = nonExactMatches
         self.listed = listed
         self.mixesWallets = mixesWallets

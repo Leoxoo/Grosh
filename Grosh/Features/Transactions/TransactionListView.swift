@@ -108,7 +108,6 @@ private struct TransactionListContent: View {
                 }
             }
 
-            TransactionTopMatchesSection(transactions: listing.topMatches) { row($0, in: listing, showsDay: true) }
             switch grouping {
             case .day:
                 TransactionDaySections(

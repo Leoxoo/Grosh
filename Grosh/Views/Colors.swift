@@ -84,6 +84,11 @@ extension ShapeStyle where Self == Color {
     /// the brand green itself, stands out from them.
     static var keypadOperator: Color { .brand.opacity(0.35) }
 
+    /// The tint of the glass count beside Show non-exact matches: a wash of the brand green while it's on, of red
+    /// while it's off.
+    static var nonExactOn: Color { .brand.opacity(0.35) }
+    static var nonExactOff: Color { .red.opacity(0.35) }
+
     /// The swipe action that archives a wallet or Card, or hides a Person from With's previous people.
     static var archiveAction: Color { .orange }
 

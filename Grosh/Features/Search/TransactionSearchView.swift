@@ -21,16 +21,6 @@ struct TransactionSearchView: View {
 
         List {
             NonExactMatchesSection(listing: listing, showsNonExact: $showsNonExact)
-            TransactionTopMatchesSection(transactions: listing.topMatches) { transaction in
-                NavigationLink {
-                    TransactionDetailView(transaction: transaction)
-                } label: {
-                    TransactionRow(
-                        transaction: transaction, showsDay: true, showsWalletIcon: listing.mixesWallets,
-                        listed: listing.listed
-                    )
-                }
-            }
             TransactionDaySections(transactions: results, listed: listing.listed) { transaction in
                 NavigationLink {
                     TransactionDetailView(transaction: transaction)

@@ -37,17 +37,8 @@
     "Three Columns" : {
 
     },
-    "Top Matches" : {
-      "comment" : "Header over the few search results that answer the search best, above the results by day."
-    },
-    "%lld more from typos, short names and related words" : {
-      "comment" : "Under Show non-exact matches in search: how many more transactions it would list."
-    },
-    "All %lld from typos, short names and related words" : {
-      "comment" : "Under Show non-exact matches in search, when nothing holds what was typed: every transaction it lists was found by a typo, a short name or a related word."
-    },
     "Show non-exact matches" : {
-      "comment" : "Switch over search results that also lists the transactions found by a typo, a bank's short name or a word close in meaning, not only those holding what was typed."
+      "comment" : "Switch over search results that also lists the transactions found by a typo, a bank's short name or a word close in meaning, not only those holding what was typed. How many those are shows beside it."
     },
     "Two Columns" : {
 

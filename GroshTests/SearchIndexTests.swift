@@ -27,14 +27,6 @@ struct SearchIndexTests {
         context.record(cents, on: CalendarDay(year: 2026, month: 10, day: day), in: fixture.checking, note: note)
     }
 
-    /// What Top Matches lists for `text` among `all`, by note.
-    private func topMatches(_ text: String, among all: [Transaction], related: [String: [String]] = [:]) -> [String] {
-        let found = SearchIndex(SearchDocument.of(all)).hits(for: text, related: Related(words: related))
-        return TransactionListing.search(
-            all, filter: TransactionFilter(searchText: text), found: found, showsNonExact: true
-        ).topMatches.map(\.note)
-    }
-
     private func found(
         _ text: String, in index: SearchIndex, among transactions: [Transaction],
         related: [String: [String]] = [:]
@@ -102,25 +94,6 @@ struct SearchIndexTests {
         #expect(found("12.50", in: index, among: all) == ["parking": .exact])
     }
 
-    @Test func topMatchesPutWhatWasTypedAboveANewerLooserFind() throws {
-        // Newest first, as the list is.
-        let all = [record("earbuds", day: 2), record("headphones", day: 1)]
-        try context.save()
-
-        #expect(topMatches("headphones", among: all, related: ["headphones": ["earbud"]]) == ["headphones", "earbuds"])
-    }
-
-    @Test func topMatchesStayHiddenWhenTheyWouldRepeatTheListsStart() throws {
-        // Newest first, as the list is.
-        let all = [record("parking", day: 3), record("lunch", day: 2), record("lunch", day: 1)]
-        try context.save()
-
-        // Every one found as typed.
-        #expect(topMatches("lunch", among: all).isEmpty)
-        // Every one found by the same typo: the best are the newest, as the list by day already shows them.
-        #expect(topMatches("lunhc", among: all).isEmpty)
-    }
-
     @Test func listsOnlyWhatWasTypedWithNonExactMatchesOff() throws {
         let all = [record("earbuds", day: 2), record("headphones", day: 1)]
         try context.save()
@@ -133,7 +106,6 @@ struct SearchIndexTests {
 
         #expect(typed.transactions.map(\.note) == ["headphones"])
         #expect(typed.nonExactMatches == 1)
-        #expect(typed.topMatches.isEmpty)
         #expect(everything.transactions.map(\.note) == ["earbuds", "headphones"])
         #expect(everything.nonExactMatches == 1)
     }
