@@ -32,6 +32,8 @@ Pick the narrowest source that answers the question:
 
 `@Query(Transaction.notDeleted)` re-reads all ~16k rows after every save, once per screen showing it, so no screen uses it.
 
+Search doesn't filter a list on screen: `TransactionSearch.of(context)` keeps one index of the whole store per model context, read in the background the first time a search asks and kept in step with each save. The one Search screen (`TransactionSearchView`), opened from Home and from the Transactions tab, asks it.
+
 Wallet balances on Home, the Wallets list and the Wallet selector (Transactions tab and Report) come from the saved month totals, not the transactions: `@SavedWalletBalances` reads `WalletBalances.read(asOf:in:)` (each wallet's totals through this month, less this month's transactions dated after today, ADR-0013) once per save of the view's context and again when the day changes. Home has no `@NotDeletedTransactions` at all, so it draws without reading every transaction. The editors that show balances (Transfer, Adjust Balance) still add them up from `@NotDeletedTransactions`.
 
 What counts on the Month graph and in the Report comes from one place, `CountedHistory`: each Report screen builds it once per draw from `@NotDeletedTransactions` (`CountedHistoryReader`), and Home's Month graph from the few months `MonthGraphHistory` reads (`MonthGraphHistory.read` does the same for tests and the benchmark). Its strip, first counted day, period totals and lists are the ones every screen shows.

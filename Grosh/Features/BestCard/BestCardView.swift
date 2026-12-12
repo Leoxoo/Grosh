@@ -2,10 +2,10 @@ import SwiftData
 import SwiftUI
 
 /// The Best Card tab: the Reward categories the user chose, in their order, as tiles, each with its Go-to card or else
-/// the unarchived Card that earns the most on it (``BestCardTileView``). Search finds any Reward category, shown or not,
-/// by its name or by the name of one of the user's categories counting as it, from a Search button beside Customize, as
-/// on Transactions, so the title stays in the bar (ADR-0009). Customize is a menu: Layout picks one, two or three
-/// columns, Choose Reward Categories chooses which tiles show, and Reorder Reward Categories orders the ones that do.
+/// the unarchived Card that earns the most on it (``BestCardTileView``). Search finds any Reward category, shown or
+/// not, by its name or by the name of one of the user's categories counting as it, from a Search button beside
+/// Customize, so the title stays in the bar (ADR-0009). Customize is a menu: Layout picks one, two or three columns,
+/// Choose Reward Categories chooses which tiles show, and Reorder Reward Categories orders the ones that do.
 /// On a wide screen, such as iPad's, each choice fits as many columns as tiles of about its width on an iPhone.
 /// Location, beside Category at the top, is still to come.
 struct BestCardView: View {

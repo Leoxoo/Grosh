@@ -83,15 +83,27 @@ nonisolated struct RewardsCatalog: Codable, Sendable {
     }
 
     /// The entries whose name or issuer has every word of `text`, ignoring case and accents, by issuer then name.
-    /// Every entry for blank text.
+    /// Every entry for blank text. A word may also be a bank's short name ("amex", "bofa", or "cap one" as the whole
+    /// text), which finds that bank's cards, or a card's initials, with or without its bank's ("bcp" for Blue Cash
+    /// Preferred, "csp" for Chase Sapphire Preferred).
     func search(_ text: String) -> [CatalogCard] {
-        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        let folded = SearchText.folded(text).trimmingCharacters(in: .whitespaces)
+        let words = ShortNames.expansions[folded] != nil
+            ? [folded] : folded.split(whereSeparator: \.isWhitespace).map(String.init)
         return cards
-            .filter { card in
-                let searched = "\(card.issuer) \(card.name)"
-                return words.allSatisfy { searched.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-            }
+            .filter { card in words.allSatisfy { Self.finds($0, in: card) } }
             .sorted { ($0.issuer, $0.name) < ($1.issuer, $1.name) }
+    }
+
+    /// Whether folded `word` is in `card`'s issuer or name, names its issuer short, or is its initials.
+    private static func finds(_ word: String, in card: CatalogCard) -> Bool {
+        let issuer = SearchText.folded(card.issuer)
+        let name = SearchText.folded(card.name)
+        if "\(issuer) \(name)".contains(word) { return true }
+        if let names = ShortNames.expansions[word], names.contains(where: { SearchText.placement(of: $0, in: issuer) == 1 }) {
+            return true
+        }
+        return word.allSatisfy(\.isLetter) && ShortNames.initials(of: name, bank: issuer).contains(word)
     }
 }
 

@@ -80,9 +80,17 @@ extension ShapeStyle where Self == Color {
     /// of dark mode, as Fidelity's buttons are.
     static var onBrand: Color { Color("OnAccent") }
 
-    /// The tint of the Keypad's operator keys: a light wash of the brand green over their glass, so the action key, in
-    /// the brand green itself, stands out from them.
-    static var keypadOperator: Color { .brand.opacity(0.35) }
+    /// A light wash of the brand green, to tint glass with.
+    static var brandWash: Color { .brand.opacity(0.35) }
+
+    /// The tint of the Keypad's operator keys: the brand wash over their glass, so the action key, in the brand green
+    /// itself, stands out from them.
+    static var keypadOperator: Color { .brandWash }
+
+    /// The tint of the glass count beside Show non-exact matches: the brand wash while it's on, a wash of red while
+    /// it's off.
+    static var nonExactOn: Color { .brandWash }
+    static var nonExactOff: Color { .red.opacity(0.35) }
 
     /// The swipe action that archives a wallet or Card, or hides a Person from With's previous people.
     static var archiveAction: Color { .orange }

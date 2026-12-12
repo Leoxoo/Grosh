@@ -4,7 +4,7 @@ The first screen of each tab (Home, Transactions, Best Card, Budgets, Account) s
 
 Transactions' pinned header (wallet, period strip, balances) is a `safeAreaBar`. It rises with the scroll as the title fades, 63 points, getting as much shorter, so the Total moves up into the title's place and the blur under the header rises with it, leaving the rows it uncovers clear; it moves down with the title on a pull. Once it has risen, the bar's leading item shows the Wallet selector in the same spot and the header's own is hidden, because the bar's row takes the taps on whatever lies under it: the Total stays one tap from the wallet choices. The scroll is read once, on the list itself, into an observable object that only the title and the header read, so the list isn't drawn again on every frame.
 
-Beside "Transactions" at the large title's size the bar has room for two buttons, so on iPhone and iPad Filters is in the "…" menu, with Search beside it. Mac keeps a Filters button.
+Beside "Transactions" at the large title's size the bar has room for two buttons, so on iPhone and iPad Filters is in the "…" menu, with a Search button beside it. Search opens the same Search screen as Home's, with its own Filters button beside the field, rather than a search field over the list. Mac keeps a Filters button.
 
 ## Considered Options
 

@@ -395,12 +395,22 @@ extension Wallet {
 
 @MainActor
 extension TransactionListing {
-    /// The Transactions tab's list of `selection` on `days` from `all`, with their ledger entries read from them.
+    /// The Transactions tab's list of `selection` on `days` from `all`, with their ledger entries read from them; or,
+    /// while `filter` has search text, Search's list, which the tab's Search button opens.
     init(
         _ all: [Transaction], showing selection: WalletSelection, on days: DayRange,
         filter: TransactionFilter = TransactionFilter()
     ) {
-        self.init(all, ledger: all.map(LedgerEntry.init), showing: selection, on: days, filter: filter)
+        if filter.isSearching {
+            self = .search(all, filter: filter)
+        } else {
+            self.init(ledger: all.map(LedgerEntry.init), showing: selection, on: days, filter: filter)
+        }
+    }
+
+    /// Search's list from `all`, its search text searched for in all of them, as ``TransactionSearch`` does.
+    static func search(_ all: [Transaction], filter: TransactionFilter) -> TransactionListing {
+        search(all, filter: filter, found: SearchIndex.hits(searching: all, for: filter.searchText))
     }
 }
 

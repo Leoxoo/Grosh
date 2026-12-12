@@ -14,6 +14,9 @@ struct TransactionRow: View {
     /// Whether the row shows a paid-back Expense's net beside its amount, or only what its Card was charged. In the Total
     /// the net also takes off what was paid back into other wallets there; in a wallet the row notes it instead.
     var listed = ListedAmount.net
+    /// In search results, where what was typed was found when the row doesn't otherwise show it, the Event: said
+    /// under the note.
+    var foundIn: SearchField?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -60,6 +63,9 @@ struct TransactionRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+            if let foundIn {
+                FoundInText(field: foundIn, transaction: transaction)
+            }
             ReimbursementEntriesText(transaction: transaction, listed: listed)
         }
     }
@@ -87,6 +93,33 @@ struct TransactionRow: View {
         }
         if showsWalletIcon, let wallet = transaction.wallet {
             RowWalletIcon(wallet: wallet)
+        }
+    }
+}
+
+/// Where search found what was typed in a text the row doesn't show: "Event: Paris trip".
+private struct FoundInText: View {
+    let field: SearchField
+    let transaction: Transaction
+
+    var body: some View {
+        let text = field.text(in: transaction)
+        if !text.isEmpty {
+            Text(Strings.Search.foundIn(String(localized: field.name), text))
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+        }
+    }
+}
+
+private extension SearchField {
+    /// The name of the text, as the transaction's sheet names it.
+    var name: LocalizedStringResource {
+        switch self {
+        case .note: Strings.Common.note
+        case .event: Strings.Common.event
+        case .category: Strings.Common.category
         }
     }
 }

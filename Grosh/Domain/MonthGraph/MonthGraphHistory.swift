@@ -83,12 +83,15 @@ enum MonthGraphHistory {
         let expenseGoneOrWalletless = #Predicate<Transaction> { transaction in
             transaction.paidBackExpense?.deletedAt != nil || transaction.paidBackExpense?.wallet == nil
         }
+        // iOS 26.4's store can't read a property through two steps of `?.` (`paidBackExpense?.wallet?.isArchived`) and
+        // throws as Home opens, nor take `!`. So the wallet is tested inside the step to the Expense: one `?.` each.
         let expenseWalletLeftOut = #Predicate<Transaction> { transaction in
-            transaction.paidBackExpense?.wallet?.isArchived == true
-                || transaction.paidBackExpense?.wallet?.includeInTotal == false
+            transaction.paidBackExpense.flatMap { expense in
+                expense.wallet?.isArchived == true || expense.wallet?.includeInTotal == false
+            } == true
         }
         let expenseWalletDeleted = #Predicate<Transaction> { transaction in
-            transaction.paidBackExpense?.wallet?.deletedAt != nil
+            transaction.paidBackExpense.flatMap { expense in expense.wallet?.deletedAt != nil } == true
         }
         let expenseOutsideTotal = #Predicate<Transaction> { transaction in
             expenseGoneOrWalletless.evaluate(transaction) || expenseWalletLeftOut.evaluate(transaction)

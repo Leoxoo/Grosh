@@ -49,20 +49,13 @@ struct PersonSearchTests {
 
     // MARK: Search
 
-    @Test func searchFindsAnyPersonOnATransaction() {
-        #expect(notes(matching: TransactionFilter(searchText: "ivan")) == ["dinner"])
-        #expect(notes(matching: TransactionFilter(searchText: "ANNA")) == ["dinner", "coffee"])
-        #expect(notes(matching: TransactionFilter(searchText: "olg")) == ["lunch"])
+    @Test func searchLeavesThePeopleToTheWithFilter() {
+        #expect(notes(matching: TransactionFilter(searchText: "ivan")).isEmpty)
+        #expect(notes(matching: TransactionFilter(searchText: "ANNA")).isEmpty)
     }
 
     @Test func searchStillFindsNotes() {
         #expect(notes(matching: TransactionFilter(searchText: "taxi")) == ["taxi"])
-    }
-
-    @Test func searchFindsAPersonWhoIsHiddenSince() throws {
-        try ivan.hide()
-
-        #expect(notes(matching: TransactionFilter(searchText: "ivan")) == ["dinner"])
     }
 
     // MARK: The With filter
@@ -75,7 +68,8 @@ struct PersonSearchTests {
 
     @Test func theWithFilterAndSearchTextNarrowEachOther() {
         #expect(notes(matching: TransactionFilter(searchText: "coffee", person: anna)) == ["coffee"])
-        #expect(notes(matching: TransactionFilter(searchText: "lunch", person: anna)).isEmpty)
+        // Anna's dinner is related to lunch, so it may be found too, but never the lunch she wasn't at.
+        #expect(!notes(matching: TransactionFilter(searchText: "lunch", person: anna)).contains("lunch"))
     }
 
     @Test func theWithFilterKeepsAHiddenPersonsHistory() throws {

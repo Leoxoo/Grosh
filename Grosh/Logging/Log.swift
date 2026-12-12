@@ -19,6 +19,8 @@ nonisolated enum Log {
     static let reminders = Logger(subsystem: subsystem, category: "Reminders")
     /// Reading the user's Contacts for With.
     static let contacts = Logger(subsystem: subsystem, category: "Contacts")
+    /// Search asking Apple Intelligence for words close to what was typed.
+    static let search = Logger(subsystem: subsystem, category: "Search")
 }
 
 /// An error Grosh declares. Its case names what went wrong and quotes no record, so the log names it as it is.
